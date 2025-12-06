@@ -1,0 +1,57 @@
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  enable:
+    - errcheck
+    - staticcheck
+    - gofmt
+    - goimports
+    - govet
+    - gosimple
+    - ineffassign
+    - typecheck
+    - unused
+    - misspell
+    - unparam
+    - unconvert
+    - exportloopref
+    - gosec
+    - gocritic
+    - revive
+
+linters-settings:
+  errcheck:
+    check-type-assertions: true
+    check-blank: true
+    exclude-functions:
+      - (encoding/json.Encoder).Encode
+      - (net/http.ResponseWriter).Write
+    exclude: |
+      ^.*_test\.go$
+
+  staticcheck:
+    checks: ["all"]
+
+  gosec:
+    severity: medium
+    confidence: medium
+    excludes:
+      - G104 # Errors unhandled (acceptable in some contexts)
+
+issues:
+  exclude-rules:
+    # Exclude errcheck from test files
+    - path: _test\.go$
+      linters:
+        - errcheck
+    # Exclude some common patterns in tests
+    - text: "Error return value of.*is not checked"
+      path: _test\.go$
+      linters:
+        - errcheck
+
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
