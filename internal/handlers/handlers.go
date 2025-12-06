@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/thenewkenya/companion/internal/dto"
+	"github.com/thenewkenya/companion/internal/repositories"
 	"github.com/thenewkenya/companion/internal/services"
 	apierrors "github.com/thenewkenya/companion/pkg/errors"
 )
@@ -236,3 +237,222 @@ const (
 	UserIDKey    contextKey = "userID"
 	SessionIDKey contextKey = "sessionID"
 )
+
+// StoryHandler handles story-related HTTP requests.
+type StoryHandler struct {
+	storyService services.StoryService
+}
+
+// NewStoryHandler creates a new StoryHandler.
+func NewStoryHandler(storyService services.StoryService) *StoryHandler {
+	return &StoryHandler{storyService: storyService}
+}
+
+// Create handles story creation.
+// POST /api/v1/stories
+// Requirements: 2.1, 2.2 - Creates story with pending moderation status.
+func (h *StoryHandler) Create(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(UserIDKey).(string)
+	if !ok || userID == "" {
+		apierrors.WriteError(w, apierrors.ErrAuthTokenExpired)
+		return
+	}
+
+	var req dto.CreateStoryRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field": "body",
+			"error": "invalid request body",
+		})
+		return
+	}
+
+	if req.Content == "" {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field":   "content",
+			"message": "content is required",
+		})
+		return
+	}
+
+	story, err := h.storyService.Create(r.Context(), userID, req)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(story)
+}
+
+// Get handles retrieving a single story.
+// GET /api/v1/stories/{id}
+// Requirements: 2.6 - Checks visibility restrictions.
+func (h *StoryHandler) Get(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(UserIDKey).(string)
+	if !ok || userID == "" {
+		apierrors.WriteError(w, apierrors.ErrAuthTokenExpired)
+		return
+	}
+
+	// Extract story ID from URL path (last segment)
+	storyID := r.PathValue("id")
+	if storyID == "" {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field":   "id",
+			"message": "story ID is required",
+		})
+		return
+	}
+
+	story, err := h.storyService.Get(r.Context(), userID, storyID)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrNotFoundStory)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(story)
+}
+
+// List handles listing stories.
+// GET /api/v1/stories
+// Requirements: 2.3 - Returns only approved public stories.
+func (h *StoryHandler) List(w http.ResponseWriter, r *http.Request) {
+	// Parse pagination parameters
+	page := 1
+	pageSize := 20
+	// TODO: Parse from query params
+
+	pagination := repositories.Pagination{
+		Page:     page,
+		PageSize: pageSize,
+	}
+
+	stories, err := h.storyService.ListPublic(r.Context(), pagination)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"stories": stories,
+		"page":    page,
+		"size":    len(stories),
+	})
+}
+
+// Update handles story updates.
+// PUT /api/v1/stories/{id}
+// Requirements: 2.4 - Updates reset moderation status.
+func (h *StoryHandler) Update(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(UserIDKey).(string)
+	if !ok || userID == "" {
+		apierrors.WriteError(w, apierrors.ErrAuthTokenExpired)
+		return
+	}
+
+	storyID := r.PathValue("id")
+	if storyID == "" {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field":   "id",
+			"message": "story ID is required",
+		})
+		return
+	}
+
+	var req dto.UpdateStoryRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field": "body",
+			"error": "invalid request body",
+		})
+		return
+	}
+
+	story, err := h.storyService.Update(r.Context(), userID, storyID, req)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrNotFoundStory)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(story)
+}
+
+// Delete handles story deletion.
+// DELETE /api/v1/stories/{id}
+// Requirements: 2.5 - Cascading deletion of comments.
+func (h *StoryHandler) Delete(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(UserIDKey).(string)
+	if !ok || userID == "" {
+		apierrors.WriteError(w, apierrors.ErrAuthTokenExpired)
+		return
+	}
+
+	storyID := r.PathValue("id")
+	if storyID == "" {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field":   "id",
+			"message": "story ID is required",
+		})
+		return
+	}
+
+	err := h.storyService.Delete(r.Context(), userID, storyID)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrNotFoundStory)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// AddComment handles adding a comment to a story.
+// POST /api/v1/stories/{id}/comments
+// Requirements: 5.3 - Comments use anonymous identifiers.
+func (h *StoryHandler) AddComment(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(UserIDKey).(string)
+	if !ok || userID == "" {
+		apierrors.WriteError(w, apierrors.ErrAuthTokenExpired)
+		return
+	}
+
+	storyID := r.PathValue("id")
+	if storyID == "" {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field":   "id",
+			"message": "story ID is required",
+		})
+		return
+	}
+
+	var req dto.CreateCommentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field": "body",
+			"error": "invalid request body",
+		})
+		return
+	}
+
+	if req.Content == "" {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field":   "content",
+			"message": "content is required",
+		})
+		return
+	}
+
+	comment, err := h.storyService.AddComment(r.Context(), userID, storyID, req)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrNotFoundStory)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(comment)
+}
