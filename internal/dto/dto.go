@@ -94,7 +94,8 @@ type GenerateReportRequest struct {
 
 // ShareReportRequest represents a request to share a report with an advocate.
 type ShareReportRequest struct {
-	AdvocateID string `json:"advocate_id"`
+	AdvocateID     string `json:"advocate_id"`
+	ExpiresInHours int    `json:"expires_in_hours,omitempty"`
 }
 
 // ContributePatternDataRequest represents a request to contribute anonymized incident data.
@@ -123,4 +124,29 @@ type JoinGroupRequest struct {
 // SendMessageRequest represents a request to send a message in a support group.
 type SendMessageRequest struct {
 	EncryptedContent []byte `json:"encrypted_content"`
+}
+// CreateJournalEntryRequest represents a request to create a journal entry.
+type CreateJournalEntryRequest struct {
+	EncryptedContent []byte `json:"encrypted_content"`
+}
+
+// RecordMoodRequest represents a request to record a mood.
+type RecordMoodRequest struct {
+	Mood  int    `json:"mood"`
+	Notes string `json:"notes,omitempty"`
+}
+// ModerationActionRequest represents a request to approve or reject content.
+type ModerationActionRequest struct {
+	Reason string `json:"reason,omitempty"`
+}
+
+// ScanContentRequest represents a request to scan content for issues.
+type ScanContentRequest struct {
+	Content string `json:"content"`
+}
+
+// ModerationQueueResponse represents the response for the moderation queue.
+type ModerationQueueResponse struct {
+	Items []models.Story `json:"items"`
+	Size  int            `json:"size"`
 }

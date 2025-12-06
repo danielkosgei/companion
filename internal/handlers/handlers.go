@@ -4,6 +4,7 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/thenewkenya/companion/internal/dto"
 	"github.com/thenewkenya/companion/internal/models"
@@ -1075,4 +1076,407 @@ func (h *ResourceHandler) GetByCategory(w http.ResponseWriter, r *http.Request) 
 		"category":  category,
 		"size":      len(resources),
 	})
+}
+
+// ReportHandler handles reporting HTTP requests.
+type ReportHandler struct {
+	reportService services.ReportService
+}
+
+// NewReportHandler creates a new ReportHandler.
+func NewReportHandler(reportService services.ReportService) *ReportHandler {
+	return &ReportHandler{reportService: reportService}
+}
+
+// Generate handles report generation.
+// POST /api/v1/reports/generate
+// Requirements: 7.1 - Creates report from selected vault items.
+func (h *ReportHandler) Generate(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(UserIDKey).(string)
+	if !ok || userID == "" {
+		apierrors.WriteError(w, apierrors.ErrAuthTokenExpired)
+		return
+	}
+
+	var req dto.GenerateReportRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field": "body",
+			"error": "invalid request body",
+		})
+		return
+	}
+
+	if len(req.ItemIDs) == 0 {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field":   "item_ids",
+			"message": "at least one item ID is required",
+		})
+		return
+	}
+
+	report, err := h.reportService.Generate(r.Context(), userID, req.ItemIDs)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(report)
+}
+
+// GetAdvocates handles listing verified advocates.
+// GET /api/v1/reports/advocates
+// Requirements: 7.2 - Returns only verified advocates.
+func (h *ReportHandler) GetAdvocates(w http.ResponseWriter, r *http.Request) {
+	advocates, err := h.reportService.GetAdvocates(r.Context())
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"advocates": advocates,
+		"size":      len(advocates),
+	})
+}
+
+// ShareReport handles creating a share link for a report.
+// POST /api/v1/reports/{id}/share
+// Requirements: 7.4 - Creates time-limited share link.
+func (h *ReportHandler) ShareReport(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(UserIDKey).(string)
+	if !ok || userID == "" {
+		apierrors.WriteError(w, apierrors.ErrAuthTokenExpired)
+		return
+	}
+
+	reportID := r.PathValue("id")
+	if reportID == "" {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field":   "id",
+			"message": "report ID is required",
+		})
+		return
+	}
+
+	var req dto.ShareReportRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field": "body",
+			"error": "invalid request body",
+		})
+		return
+	}
+
+	// Default to 7-day expiration
+	expiresIn := 7 * 24 * time.Hour
+	if req.ExpiresInHours > 0 {
+		expiresIn = time.Duration(req.ExpiresInHours) * time.Hour
+	}
+
+	link, err := h.reportService.ShareReport(r.Context(), userID, reportID, req.AdvocateID, expiresIn)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrNotFoundReport)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(link)
+}
+
+// RevokeAccess handles revoking all share links for a report.
+// POST /api/v1/reports/{id}/revoke
+// Requirements: 7.5 - Revokes all share links.
+func (h *ReportHandler) RevokeAccess(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(UserIDKey).(string)
+	if !ok || userID == "" {
+		apierrors.WriteError(w, apierrors.ErrAuthTokenExpired)
+		return
+	}
+
+	reportID := r.PathValue("id")
+	if reportID == "" {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field":   "id",
+			"message": "report ID is required",
+		})
+		return
+	}
+
+	err := h.reportService.RevokeAccess(r.Context(), userID, reportID)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrNotFoundReport)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// WellnessHandler handles wellness HTTP requests.
+type WellnessHandler struct {
+	wellnessService services.WellnessService
+}
+
+// NewWellnessHandler creates a new WellnessHandler.
+func NewWellnessHandler(wellnessService services.WellnessService) *WellnessHandler {
+	return &WellnessHandler{wellnessService: wellnessService}
+}
+
+// GetGroundingExercises handles retrieving grounding exercises.
+// GET /api/v1/wellness/exercises
+// Requirements: 8.1 - Lists grounding exercises.
+func (h *WellnessHandler) GetGroundingExercises(w http.ResponseWriter, r *http.Request) {
+	exercises, err := h.wellnessService.GetGroundingExercises(r.Context())
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"exercises": exercises,
+		"size":      len(exercises),
+	})
+}
+
+// CreateJournalEntry handles creating a journal entry.
+// POST /api/v1/wellness/journal
+// Requirements: 8.2 - Creates encrypted journal entry.
+func (h *WellnessHandler) CreateJournalEntry(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(UserIDKey).(string)
+	if !ok || userID == "" {
+		apierrors.WriteError(w, apierrors.ErrAuthTokenExpired)
+		return
+	}
+
+	var req dto.CreateJournalEntryRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field": "body",
+			"error": "invalid request body",
+		})
+		return
+	}
+
+	entry, err := h.wellnessService.CreateJournalEntry(r.Context(), userID, req)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(entry)
+}
+
+// GetJournalEntries handles retrieving journal entries.
+// GET /api/v1/wellness/journal
+// Requirements: 8.2 - Lists user's journal entries.
+func (h *WellnessHandler) GetJournalEntries(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(UserIDKey).(string)
+	if !ok || userID == "" {
+		apierrors.WriteError(w, apierrors.ErrAuthTokenExpired)
+		return
+	}
+
+	entries, err := h.wellnessService.GetJournalEntries(r.Context(), userID)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"entries": entries,
+		"size":    len(entries),
+	})
+}
+
+// RecordMood handles recording a mood.
+// POST /api/v1/wellness/mood
+// Requirements: 8.3 - Records mood.
+func (h *WellnessHandler) RecordMood(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(UserIDKey).(string)
+	if !ok || userID == "" {
+		apierrors.WriteError(w, apierrors.ErrAuthTokenExpired)
+		return
+	}
+
+	var req dto.RecordMoodRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field": "body",
+			"error": "invalid request body",
+		})
+		return
+	}
+
+	record, err := h.wellnessService.RecordMood(r.Context(), userID, req)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(record)
+}
+
+// GetMoodHistory handles retrieving mood history.
+// GET /api/v1/wellness/mood
+// Requirements: 8.4 - Lists mood history.
+func (h *WellnessHandler) GetMoodHistory(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(UserIDKey).(string)
+	if !ok || userID == "" {
+		apierrors.WriteError(w, apierrors.ErrAuthTokenExpired)
+		return
+	}
+
+	records, err := h.wellnessService.GetMoodHistory(r.Context(), userID)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"history": records,
+		"size":    len(records),
+	})
+}
+
+// ActivatePanicMode handles panic mode activation.
+// POST /api/v1/wellness/panic
+// Requirements: 8.5 - Activates panic response.
+func (h *WellnessHandler) ActivatePanicMode(w http.ResponseWriter, r *http.Request) {
+	// Parse optional location from body if needed, but for now simple activation
+	// We can treat body as optional LocationQueryRequest or empty
+
+	var location *models.Location
+	// Attempt to decode location if present, ignore error if empty
+	var req dto.LocationQueryRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err == nil {
+		location = &models.Location{
+			Latitude:  req.Latitude,
+			Longitude: req.Longitude,
+		}
+	}
+
+	response, err := h.wellnessService.ActivatePanicMode(r.Context(), location)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(response)
+}
+
+// ModerationHandler handles content moderation HTTP requests.
+type ModerationHandler struct {
+	moderationService services.ModerationService
+}
+
+// NewModerationHandler creates a new ModerationHandler.
+func NewModerationHandler(moderationService services.ModerationService) *ModerationHandler {
+	return &ModerationHandler{moderationService: moderationService}
+}
+
+// ScanContent handles scanning content for threats.
+// POST /api/v1/moderation/scan
+// Requirements: 9.1 - Automated scanning.
+func (h *ModerationHandler) ScanContent(w http.ResponseWriter, r *http.Request) {
+	var req dto.ScanContentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field": "body",
+			"error": "invalid request body",
+		})
+		return
+	}
+
+	status, err := h.moderationService.ScanContent(r.Context(), req.Content)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"status": status,
+	})
+}
+
+// GetQueue handles retrieving the moderation queue.
+// GET /api/v1/moderation/queue
+func (h *ModerationHandler) GetQueue(w http.ResponseWriter, r *http.Request) {
+	// Simple pagination parsing, default to page 1 size 20
+	page := 1
+	pageSize := 20
+	// TODO: Parse query params for page/pageSize if needed
+
+	queue, err := h.moderationService.GetQueue(r.Context(), repositories.Pagination{Page: page, PageSize: pageSize})
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"items": queue,
+		"size":  len(queue),
+	})
+}
+
+// Approve handles approving content.
+// POST /api/v1/moderation/{type}/{id}/approve
+// Requirements: 9.3 - Approval makes content visible.
+func (h *ModerationHandler) Approve(w http.ResponseWriter, r *http.Request) {
+	itemID := r.PathValue("id")
+	if itemID == "" {
+		apierrors.WriteError(w, apierrors.ErrNotFoundStory) // Or invalid ID err
+		return
+	}
+
+	if err := h.moderationService.Approve(r.Context(), itemID); err != nil {
+		if err == repositories.ErrStoryNotFound {
+			apierrors.WriteError(w, apierrors.ErrNotFoundStory)
+		} else {
+			apierrors.WriteError(w, apierrors.ErrInternal)
+		}
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Reject handles rejecting content.
+// POST /api/v1/moderation/{type}/{id}/reject
+// Requirements: 9.4 - Rejection updates status.
+func (h *ModerationHandler) Reject(w http.ResponseWriter, r *http.Request) {
+	itemID := r.PathValue("id")
+	if itemID == "" {
+		apierrors.WriteError(w, apierrors.ErrNotFoundStory)
+		return
+	}
+
+	var req dto.ModerationActionRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		// Reason optional, body might be empty or valid
+	}
+
+	if err := h.moderationService.Reject(r.Context(), itemID, req.Reason); err != nil {
+		if err == repositories.ErrStoryNotFound {
+			apierrors.WriteError(w, apierrors.ErrNotFoundStory)
+		} else {
+			apierrors.WriteError(w, apierrors.ErrInternal)
+		}
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }

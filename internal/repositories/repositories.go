@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -390,6 +391,7 @@ type StoryRepository interface {
 	CreateComment(ctx context.Context, comment *models.Comment) error
 	GetCommentsByStoryID(ctx context.Context, storyID string) ([]models.Comment, error)
 	DeleteCommentsByStoryID(ctx context.Context, storyID string) error
+	ListByStatus(ctx context.Context, status models.ModerationStatus, pagination Pagination) ([]models.Story, error)
 }
 
 // Pagination represents pagination parameters.
@@ -595,6 +597,46 @@ func (r *PostgresStoryRepository) Update(ctx context.Context, story *models.Stor
 	return nil
 }
 
+
+// ListByStatus retrieves stories by their moderation status.
+func (r *PostgresStoryRepository) ListByStatus(ctx context.Context, status models.ModerationStatus, pagination Pagination) ([]models.Story, error) {
+	// Simple implementation or placeholder - assuming standard columns
+	offset := (pagination.Page - 1) * pagination.PageSize
+	query := `
+		SELECT id, author_id, anonymous_author, content, visibility, status, group_ids, created_at, updated_at
+		FROM stories
+		WHERE status = $1
+		ORDER BY created_at ASC
+		LIMIT $2 OFFSET $3
+	`
+	rows, err := r.db.Query(ctx, query, status, pagination.PageSize, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var stories []models.Story
+	for rows.Next() {
+		var story models.Story
+		err := rows.Scan(
+			&story.ID,
+			&story.AuthorID,
+			&story.AnonymousAuthor,
+			&story.Content,
+			&story.Visibility,
+			&story.Status,
+			&story.GroupIDs,
+			&story.CreatedAt,
+			&story.UpdatedAt,
+		)
+		if err != nil {
+			return nil, err
+		}
+		stories = append(stories, story)
+	}
+	return stories, rows.Err()
+}
+
 // Delete removes a story from the database.
 func (r *PostgresStoryRepository) Delete(ctx context.Context, id string) error {
 	query := `DELETE FROM stories WHERE id = $1`
@@ -722,6 +764,35 @@ func (r *InMemoryStoryRepository) ListByUserID(ctx context.Context, userID strin
 		}
 	}
 	// Apply pagination
+	start := (pagination.Page - 1) * pagination.PageSize
+	if start >= len(stories) {
+		return []models.Story{}, nil
+	}
+	end := start + pagination.PageSize
+	if end > len(stories) {
+		end = len(stories)
+	}
+	return stories[start:end], nil
+}
+
+// ListByStatus retrieves stories by their moderation status.
+func (r *InMemoryStoryRepository) ListByStatus(ctx context.Context, status models.ModerationStatus, pagination Pagination) ([]models.Story, error) {
+	var stories []models.Story
+	// Sort keys for deterministic output
+	var keys []string
+	for k := range r.stories {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	for _, k := range keys {
+		story := r.stories[k]
+		if story.Status == status {
+			stories = append(stories, *story)
+		}
+	}
+
+	// Simple pagination
 	start := (pagination.Page - 1) * pagination.PageSize
 	if start >= len(stories) {
 		return []models.Story{}, nil
@@ -1672,3 +1743,80 @@ func (r *InMemoryShareLinkRepository) Revoke(ctx context.Context, id string) err
 var _ ReportRepository = (*InMemoryReportRepository)(nil)
 var _ AdvocateRepository = (*InMemoryAdvocateRepository)(nil)
 var _ ShareLinkRepository = (*InMemoryShareLinkRepository)(nil)
+
+// WellnessRepository defines the interface for wellness tool data access.
+type WellnessRepository interface {
+	GetGroundingExercises(ctx context.Context) ([]models.GroundingExercise, error)
+	CreateJournalEntry(ctx context.Context, entry *models.JournalEntry) error
+	GetJournalEntries(ctx context.Context, userID string) ([]models.JournalEntry, error)
+	CreateMoodRecord(ctx context.Context, record *models.MoodRecord) error
+	GetMoodHistory(ctx context.Context, userID string, days int) ([]models.MoodRecord, error)
+}
+
+// InMemoryWellnessRepository implements WellnessRepository for testing.
+type InMemoryWellnessRepository struct {
+	exercises      []models.GroundingExercise
+	journalEntries map[string]*models.JournalEntry
+	moodRecords    map[string]*models.MoodRecord
+}
+
+// NewInMemoryWellnessRepository creates a new InMemoryWellnessRepository.
+func NewInMemoryWellnessRepository() *InMemoryWellnessRepository {
+	return &InMemoryWellnessRepository{
+		exercises:      make([]models.GroundingExercise, 0),
+		journalEntries: make(map[string]*models.JournalEntry),
+		moodRecords:    make(map[string]*models.MoodRecord),
+	}
+}
+
+// GetGroundingExercises returns all available grounding exercises.
+func (r *InMemoryWellnessRepository) GetGroundingExercises(ctx context.Context) ([]models.GroundingExercise, error) {
+	return r.exercises, nil
+}
+
+// AddGroundingExercise adds a grounding exercise (helper for seeding).
+func (r *InMemoryWellnessRepository) AddGroundingExercise(ctx context.Context, exercise models.GroundingExercise) error {
+	r.exercises = append(r.exercises, exercise)
+	return nil
+}
+
+// CreateJournalEntry adds a new journal entry.
+func (r *InMemoryWellnessRepository) CreateJournalEntry(ctx context.Context, entry *models.JournalEntry) error {
+	r.journalEntries[entry.ID] = entry
+	return nil
+}
+
+// GetJournalEntries returns journal entries for a specific user.
+func (r *InMemoryWellnessRepository) GetJournalEntries(ctx context.Context, userID string) ([]models.JournalEntry, error) {
+	var entries []models.JournalEntry
+	for _, entry := range r.journalEntries {
+		if entry.UserID == userID {
+			entries = append(entries, *entry)
+		}
+	}
+	return entries, nil
+}
+
+// CreateMoodRecord adds a new mood record.
+func (r *InMemoryWellnessRepository) CreateMoodRecord(ctx context.Context, record *models.MoodRecord) error {
+	r.moodRecords[record.ID] = record
+	return nil
+}
+
+// GetMoodHistory returns mood records for a specific user within the last N days.
+func (r *InMemoryWellnessRepository) GetMoodHistory(ctx context.Context, userID string, days int) ([]models.MoodRecord, error) {
+	var records []models.MoodRecord
+	cutoff := time.Now().UTC().AddDate(0, 0, -days)
+
+	for _, record := range r.moodRecords {
+		if record.UserID == userID {
+			if days <= 0 || record.CreatedAt.After(cutoff) {
+				records = append(records, *record)
+			}
+		}
+	}
+	return records, nil
+}
+
+// Ensure WellnessRepository interface is implemented
+var _ WellnessRepository = (*InMemoryWellnessRepository)(nil)
