@@ -51,7 +51,7 @@ func Load() (*Config, error) {
 	cfg := &Config{
 		Server: ServerConfig{
 			Host:         getEnv("SERVER_HOST", "0.0.0.0"),
-			Port:         getEnvAsInt("SERVER_PORT", 8080),
+			Port:         getPortFromEnv(),
 			ReadTimeout:  getEnvAsDuration("SERVER_READ_TIMEOUT", 15*time.Second),
 			WriteTimeout: getEnvAsDuration("SERVER_WRITE_TIMEOUT", 15*time.Second),
 			IdleTimeout:  getEnvAsDuration("SERVER_IDLE_TIMEOUT", 60*time.Second),
@@ -128,4 +128,19 @@ func getEnvAsDuration(key string, defaultValue time.Duration) time.Duration {
 		return defaultValue
 	}
 	return duration
+}
+
+// getPortFromEnv gets the port from environment variables.
+// Checks SERVER_PORT first, then PORT (for Render compatibility), then defaults to 8080.
+func getPortFromEnv() int {
+	// Check SERVER_PORT first (our custom env var)
+	if port := getEnvAsInt("SERVER_PORT", 0); port != 0 {
+		return port
+	}
+	// Check PORT (Render and other platforms set this)
+	if port := getEnvAsInt("PORT", 0); port != 0 {
+		return port
+	}
+	// Default to 8080
+	return 8080
 }
