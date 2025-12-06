@@ -14,6 +14,8 @@ import (
 var (
 	ErrUserNotFound    = errors.New("user not found")
 	ErrSessionNotFound = errors.New("session not found")
+	ErrStoryNotFound   = errors.New("story not found")
+	ErrCommentNotFound = errors.New("comment not found")
 )
 
 // UserRepository defines the interface for user data access.
@@ -374,3 +376,437 @@ var _ UserRepository = (*PostgresUserRepository)(nil)
 var _ UserRepository = (*InMemoryUserRepository)(nil)
 var _ SessionRepository = (*PostgresSessionRepository)(nil)
 var _ SessionRepository = (*InMemorySessionRepository)(nil)
+
+// StoryRepository defines the interface for story data access.
+type StoryRepository interface {
+	Create(ctx context.Context, story *models.Story) error
+	GetByID(ctx context.Context, id string) (*models.Story, error)
+	ListPublic(ctx context.Context, pagination Pagination) ([]models.Story, error)
+	ListByUserID(ctx context.Context, userID string, pagination Pagination) ([]models.Story, error)
+	ListByGroupIDs(ctx context.Context, groupIDs []string, pagination Pagination) ([]models.Story, error)
+	Update(ctx context.Context, story *models.Story) error
+	Delete(ctx context.Context, id string) error
+	CreateComment(ctx context.Context, comment *models.Comment) error
+	GetCommentsByStoryID(ctx context.Context, storyID string) ([]models.Comment, error)
+	DeleteCommentsByStoryID(ctx context.Context, storyID string) error
+}
+
+// Pagination represents pagination parameters.
+type Pagination struct {
+	Page     int
+	PageSize int
+}
+
+// PostgresStoryRepository implements StoryRepository using PostgreSQL.
+type PostgresStoryRepository struct {
+	db *pgxpool.Pool
+}
+
+// NewPostgresStoryRepository creates a new PostgresStoryRepository.
+func NewPostgresStoryRepository(db *pgxpool.Pool) *PostgresStoryRepository {
+	return &PostgresStoryRepository{db: db}
+}
+
+// Create inserts a new story into the database.
+func (r *PostgresStoryRepository) Create(ctx context.Context, story *models.Story) error {
+	query := `
+		INSERT INTO stories (id, author_id, anonymous_author, content, visibility, status, group_ids, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+	`
+	_, err := r.db.Exec(ctx, query,
+		story.ID,
+		story.AuthorID,
+		story.AnonymousAuthor,
+		story.Content,
+		story.Visibility,
+		story.Status,
+		story.GroupIDs,
+		story.CreatedAt,
+		story.UpdatedAt,
+	)
+	return err
+}
+
+// GetByID retrieves a story by its ID.
+func (r *PostgresStoryRepository) GetByID(ctx context.Context, id string) (*models.Story, error) {
+	query := `
+		SELECT id, author_id, anonymous_author, content, visibility, status, group_ids, created_at, updated_at
+		FROM stories WHERE id = $1
+	`
+	story := &models.Story{}
+	err := r.db.QueryRow(ctx, query, id).Scan(
+		&story.ID,
+		&story.AuthorID,
+		&story.AnonymousAuthor,
+		&story.Content,
+		&story.Visibility,
+		&story.Status,
+		&story.GroupIDs,
+		&story.CreatedAt,
+		&story.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrStoryNotFound
+		}
+		return nil, err
+	}
+	return story, nil
+}
+
+// ListPublic returns all approved public stories with pagination.
+func (r *PostgresStoryRepository) ListPublic(ctx context.Context, pagination Pagination) ([]models.Story, error) {
+	offset := (pagination.Page - 1) * pagination.PageSize
+	query := `
+		SELECT id, author_id, anonymous_author, content, visibility, status, group_ids, created_at, updated_at
+		FROM stories 
+		WHERE visibility = 'public' AND status = 'approved'
+		ORDER BY created_at DESC
+		LIMIT $1 OFFSET $2
+	`
+	rows, err := r.db.Query(ctx, query, pagination.PageSize, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var stories []models.Story
+	for rows.Next() {
+		var story models.Story
+		err := rows.Scan(
+			&story.ID,
+			&story.AuthorID,
+			&story.AnonymousAuthor,
+			&story.Content,
+			&story.Visibility,
+			&story.Status,
+			&story.GroupIDs,
+			&story.CreatedAt,
+			&story.UpdatedAt,
+		)
+		if err != nil {
+			return nil, err
+		}
+		stories = append(stories, story)
+	}
+	return stories, rows.Err()
+}
+
+// ListByUserID returns all stories by a specific user.
+func (r *PostgresStoryRepository) ListByUserID(ctx context.Context, userID string, pagination Pagination) ([]models.Story, error) {
+	offset := (pagination.Page - 1) * pagination.PageSize
+	query := `
+		SELECT id, author_id, anonymous_author, content, visibility, status, group_ids, created_at, updated_at
+		FROM stories 
+		WHERE author_id = $1
+		ORDER BY created_at DESC
+		LIMIT $2 OFFSET $3
+	`
+	rows, err := r.db.Query(ctx, query, userID, pagination.PageSize, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var stories []models.Story
+	for rows.Next() {
+		var story models.Story
+		err := rows.Scan(
+			&story.ID,
+			&story.AuthorID,
+			&story.AnonymousAuthor,
+			&story.Content,
+			&story.Visibility,
+			&story.Status,
+			&story.GroupIDs,
+			&story.CreatedAt,
+			&story.UpdatedAt,
+		)
+		if err != nil {
+			return nil, err
+		}
+		stories = append(stories, story)
+	}
+	return stories, rows.Err()
+}
+
+// ListByGroupIDs returns stories visible to specific groups.
+func (r *PostgresStoryRepository) ListByGroupIDs(ctx context.Context, groupIDs []string, pagination Pagination) ([]models.Story, error) {
+	offset := (pagination.Page - 1) * pagination.PageSize
+	query := `
+		SELECT id, author_id, anonymous_author, content, visibility, status, group_ids, created_at, updated_at
+		FROM stories 
+		WHERE visibility = 'support_group_only' 
+		AND status = 'approved'
+		AND group_ids && $1
+		ORDER BY created_at DESC
+		LIMIT $2 OFFSET $3
+	`
+	rows, err := r.db.Query(ctx, query, groupIDs, pagination.PageSize, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var stories []models.Story
+	for rows.Next() {
+		var story models.Story
+		err := rows.Scan(
+			&story.ID,
+			&story.AuthorID,
+			&story.AnonymousAuthor,
+			&story.Content,
+			&story.Visibility,
+			&story.Status,
+			&story.GroupIDs,
+			&story.CreatedAt,
+			&story.UpdatedAt,
+		)
+		if err != nil {
+			return nil, err
+		}
+		stories = append(stories, story)
+	}
+	return stories, rows.Err()
+}
+
+// Update modifies an existing story.
+func (r *PostgresStoryRepository) Update(ctx context.Context, story *models.Story) error {
+	query := `
+		UPDATE stories 
+		SET content = $1, visibility = $2, status = $3, group_ids = $4, updated_at = $5
+		WHERE id = $6
+	`
+	result, err := r.db.Exec(ctx, query,
+		story.Content,
+		story.Visibility,
+		story.Status,
+		story.GroupIDs,
+		story.UpdatedAt,
+		story.ID,
+	)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() == 0 {
+		return ErrStoryNotFound
+	}
+	return nil
+}
+
+// Delete removes a story from the database.
+func (r *PostgresStoryRepository) Delete(ctx context.Context, id string) error {
+	query := `DELETE FROM stories WHERE id = $1`
+	result, err := r.db.Exec(ctx, query, id)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() == 0 {
+		return ErrStoryNotFound
+	}
+	return nil
+}
+
+// CreateComment inserts a new comment into the database.
+func (r *PostgresStoryRepository) CreateComment(ctx context.Context, comment *models.Comment) error {
+	query := `
+		INSERT INTO comments (id, story_id, author_id, anonymous_id, content, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6)
+	`
+	_, err := r.db.Exec(ctx, query,
+		comment.ID,
+		comment.StoryID,
+		comment.AuthorID,
+		comment.AnonymousID,
+		comment.Content,
+		comment.CreatedAt,
+	)
+	return err
+}
+
+// GetCommentsByStoryID retrieves all comments for a story.
+func (r *PostgresStoryRepository) GetCommentsByStoryID(ctx context.Context, storyID string) ([]models.Comment, error) {
+	query := `
+		SELECT id, story_id, author_id, anonymous_id, content, created_at
+		FROM comments WHERE story_id = $1
+		ORDER BY created_at ASC
+	`
+	rows, err := r.db.Query(ctx, query, storyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var comments []models.Comment
+	for rows.Next() {
+		var comment models.Comment
+		err := rows.Scan(
+			&comment.ID,
+			&comment.StoryID,
+			&comment.AuthorID,
+			&comment.AnonymousID,
+			&comment.Content,
+			&comment.CreatedAt,
+		)
+		if err != nil {
+			return nil, err
+		}
+		comments = append(comments, comment)
+	}
+	return comments, rows.Err()
+}
+
+// DeleteCommentsByStoryID removes all comments for a story.
+func (r *PostgresStoryRepository) DeleteCommentsByStoryID(ctx context.Context, storyID string) error {
+	query := `DELETE FROM comments WHERE story_id = $1`
+	_, err := r.db.Exec(ctx, query, storyID)
+	return err
+}
+
+// InMemoryStoryRepository implements StoryRepository for testing.
+type InMemoryStoryRepository struct {
+	stories  map[string]*models.Story
+	comments map[string]*models.Comment
+}
+
+// NewInMemoryStoryRepository creates a new InMemoryStoryRepository.
+func NewInMemoryStoryRepository() *InMemoryStoryRepository {
+	return &InMemoryStoryRepository{
+		stories:  make(map[string]*models.Story),
+		comments: make(map[string]*models.Comment),
+	}
+}
+
+// Create adds a story to the in-memory store.
+func (r *InMemoryStoryRepository) Create(ctx context.Context, story *models.Story) error {
+	r.stories[story.ID] = story
+	return nil
+}
+
+// GetByID retrieves a story by ID from the in-memory store.
+func (r *InMemoryStoryRepository) GetByID(ctx context.Context, id string) (*models.Story, error) {
+	story, ok := r.stories[id]
+	if !ok {
+		return nil, ErrStoryNotFound
+	}
+	return story, nil
+}
+
+// ListPublic returns all approved public stories.
+func (r *InMemoryStoryRepository) ListPublic(ctx context.Context, pagination Pagination) ([]models.Story, error) {
+	var stories []models.Story
+	for _, story := range r.stories {
+		if story.Visibility == models.VisibilityPublic && story.Status == models.StatusApproved {
+			stories = append(stories, *story)
+		}
+	}
+	// Apply pagination
+	start := (pagination.Page - 1) * pagination.PageSize
+	if start >= len(stories) {
+		return []models.Story{}, nil
+	}
+	end := start + pagination.PageSize
+	if end > len(stories) {
+		end = len(stories)
+	}
+	return stories[start:end], nil
+}
+
+// ListByUserID returns all stories by a specific user.
+func (r *InMemoryStoryRepository) ListByUserID(ctx context.Context, userID string, pagination Pagination) ([]models.Story, error) {
+	var stories []models.Story
+	for _, story := range r.stories {
+		if story.AuthorID == userID {
+			stories = append(stories, *story)
+		}
+	}
+	// Apply pagination
+	start := (pagination.Page - 1) * pagination.PageSize
+	if start >= len(stories) {
+		return []models.Story{}, nil
+	}
+	end := start + pagination.PageSize
+	if end > len(stories) {
+		end = len(stories)
+	}
+	return stories[start:end], nil
+}
+
+// ListByGroupIDs returns stories visible to specific groups.
+func (r *InMemoryStoryRepository) ListByGroupIDs(ctx context.Context, groupIDs []string, pagination Pagination) ([]models.Story, error) {
+	groupSet := make(map[string]bool)
+	for _, id := range groupIDs {
+		groupSet[id] = true
+	}
+
+	var stories []models.Story
+	for _, story := range r.stories {
+		if story.Visibility == models.VisibilitySupportGroupOnly && story.Status == models.StatusApproved {
+			for _, gid := range story.GroupIDs {
+				if groupSet[gid] {
+					stories = append(stories, *story)
+					break
+				}
+			}
+		}
+	}
+	// Apply pagination
+	start := (pagination.Page - 1) * pagination.PageSize
+	if start >= len(stories) {
+		return []models.Story{}, nil
+	}
+	end := start + pagination.PageSize
+	if end > len(stories) {
+		end = len(stories)
+	}
+	return stories[start:end], nil
+}
+
+// Update modifies an existing story.
+func (r *InMemoryStoryRepository) Update(ctx context.Context, story *models.Story) error {
+	if _, ok := r.stories[story.ID]; !ok {
+		return ErrStoryNotFound
+	}
+	r.stories[story.ID] = story
+	return nil
+}
+
+// Delete removes a story from the in-memory store.
+func (r *InMemoryStoryRepository) Delete(ctx context.Context, id string) error {
+	if _, ok := r.stories[id]; !ok {
+		return ErrStoryNotFound
+	}
+	delete(r.stories, id)
+	return nil
+}
+
+// CreateComment adds a comment to the in-memory store.
+func (r *InMemoryStoryRepository) CreateComment(ctx context.Context, comment *models.Comment) error {
+	r.comments[comment.ID] = comment
+	return nil
+}
+
+// GetCommentsByStoryID retrieves all comments for a story.
+func (r *InMemoryStoryRepository) GetCommentsByStoryID(ctx context.Context, storyID string) ([]models.Comment, error) {
+	var comments []models.Comment
+	for _, comment := range r.comments {
+		if comment.StoryID == storyID {
+			comments = append(comments, *comment)
+		}
+	}
+	return comments, nil
+}
+
+// DeleteCommentsByStoryID removes all comments for a story.
+func (r *InMemoryStoryRepository) DeleteCommentsByStoryID(ctx context.Context, storyID string) error {
+	for id, comment := range r.comments {
+		if comment.StoryID == storyID {
+			delete(r.comments, id)
+		}
+	}
+	return nil
+}
+
+// Ensure StoryRepository interfaces are implemented
+var _ StoryRepository = (*PostgresStoryRepository)(nil)
+var _ StoryRepository = (*InMemoryStoryRepository)(nil)
