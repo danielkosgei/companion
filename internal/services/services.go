@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/thenewkenya/companion/internal/crypto"
@@ -283,14 +284,17 @@ type StoryService interface {
 }
 
 // DefaultStoryService implements StoryService.
+// DefaultStoryService implements StoryService.
 type DefaultStoryService struct {
-	storyRepo repositories.StoryRepository
+	storyRepo         repositories.StoryRepository
+	moderationService ModerationService
 }
 
 // NewStoryService creates a new DefaultStoryService.
-func NewStoryService(storyRepo repositories.StoryRepository) *DefaultStoryService {
+func NewStoryService(storyRepo repositories.StoryRepository, moderationService ModerationService) *DefaultStoryService {
 	return &DefaultStoryService{
-		storyRepo: storyRepo,
+		storyRepo:         storyRepo,
+		moderationService: moderationService,
 	}
 }
 
@@ -308,6 +312,12 @@ func (s *DefaultStoryService) Create(ctx context.Context, userID string, req dto
 		return nil, err
 	}
 
+	// Scan content for moderation (Requirements 9.1)
+	status, err := s.moderationService.ScanContent(ctx, req.Content)
+	if err != nil {
+		return nil, err
+	}
+
 	now := time.Now().UTC()
 	story := &models.Story{
 		ID:              storyID,
@@ -315,7 +325,7 @@ func (s *DefaultStoryService) Create(ctx context.Context, userID string, req dto
 		AnonymousAuthor: anonymousAuthor,
 		Content:         req.Content,
 		Visibility:      req.Visibility,
-		Status:          models.StatusPending, // Property 5: New stories require moderation
+		Status:          status, 
 		GroupIDs:        req.GroupIDs,
 		CreatedAt:       now,
 		UpdatedAt:       now,
@@ -969,7 +979,7 @@ func (s *DefaultReportService) Generate(ctx context.Context, userID string, item
 	// Collect the vault items
 	var items []models.VaultItem
 	for _, itemID := range itemIDs {
-		item, err := s.vaultRepo.GetItemByID(ctx, itemID)
+		item, err := s.vaultRepo.GetItemByID(ctx, userID, itemID)
 		if err != nil {
 			continue // Skip items that don't exist
 		}
@@ -1102,3 +1112,233 @@ func generateReportChecksum(reportID, userID string, items []models.VaultItem, g
 
 // Ensure ReportService interface is implemented
 var _ ReportService = (*DefaultReportService)(nil)
+
+// WellnessService defines the interface for wellness tool operations.
+type WellnessService interface {
+	GetGroundingExercises(ctx context.Context) ([]models.GroundingExercise, error)
+	CreateJournalEntry(ctx context.Context, userID string, req dto.CreateJournalEntryRequest) (*models.JournalEntry, error)
+	GetJournalEntries(ctx context.Context, userID string) ([]models.JournalEntry, error)
+	RecordMood(ctx context.Context, userID string, req dto.RecordMoodRequest) (*models.MoodRecord, error)
+	GetMoodHistory(ctx context.Context, userID string) ([]models.MoodRecord, error)
+	ActivatePanicMode(ctx context.Context, location *models.Location) (*models.PanicResponse, error)
+}
+
+// DefaultWellnessService implements WellnessService.
+type DefaultWellnessService struct {
+	wellnessRepo repositories.WellnessRepository
+	resourceRepo repositories.ResourceRepository
+}
+
+// NewWellnessService creates a new DefaultWellnessService.
+func NewWellnessService(wellnessRepo repositories.WellnessRepository, resourceRepo repositories.ResourceRepository) *DefaultWellnessService {
+	return &DefaultWellnessService{
+		wellnessRepo: wellnessRepo,
+		resourceRepo: resourceRepo,
+	}
+}
+
+// GetGroundingExercises returns list of grounding exercises.
+// Requirements: 8.1 - Grounding exercises have required fields (Property 31).
+func (s *DefaultWellnessService) GetGroundingExercises(ctx context.Context) ([]models.GroundingExercise, error) {
+	return s.wellnessRepo.GetGroundingExercises(ctx)
+}
+
+// CreateJournalEntry creates a new encrypted journal entry.
+// Requirements: 8.2 - Journal entries are user-isolated (Property 32). Encrypted content validation.
+func (s *DefaultWellnessService) CreateJournalEntry(ctx context.Context, userID string, req dto.CreateJournalEntryRequest) (*models.JournalEntry, error) {
+	id, err := crypto.GenerateAnonymousID()
+	if err != nil {
+		return nil, err
+	}
+
+	if len(req.EncryptedContent) == 0 {
+		return nil, errors.New("encrypted content required")
+	}
+
+	entry := &models.JournalEntry{
+		ID:               id,
+		UserID:           userID,
+		EncryptedContent: req.EncryptedContent,
+		CreatedAt:        time.Now().UTC(),
+	}
+
+	if err := s.wellnessRepo.CreateJournalEntry(ctx, entry); err != nil {
+		return nil, err
+	}
+
+	return entry, nil
+}
+
+// GetJournalEntries returns journal entries for a user.
+// Requirements: 8.2 - User isolation (Property 32).
+func (s *DefaultWellnessService) GetJournalEntries(ctx context.Context, userID string) ([]models.JournalEntry, error) {
+	return s.wellnessRepo.GetJournalEntries(ctx, userID)
+}
+
+// RecordMood creates a new mood record.
+// Requirements: 8.3 - Mood tracking.
+func (s *DefaultWellnessService) RecordMood(ctx context.Context, userID string, req dto.RecordMoodRequest) (*models.MoodRecord, error) {
+	id, err := crypto.GenerateAnonymousID()
+	if err != nil {
+		return nil, err
+	}
+
+	if req.Mood < 1 || req.Mood > 5 {
+		return nil, errors.New("mood must be between 1 and 5")
+	}
+
+	record := &models.MoodRecord{
+		ID:        id,
+		UserID:    userID,
+		Mood:      req.Mood,
+		Notes:     req.Notes,
+		CreatedAt: time.Now().UTC(),
+	}
+
+	if err := s.wellnessRepo.CreateMoodRecord(ctx, record); err != nil {
+		return nil, err
+	}
+
+	return record, nil
+}
+
+// GetMoodHistory returns mood history for a user.
+// Requirements: 8.4 - Mood history retrieval.
+func (s *DefaultWellnessService) GetMoodHistory(ctx context.Context, userID string) ([]models.MoodRecord, error) {
+	// Default to 30 days
+	return s.wellnessRepo.GetMoodHistory(ctx, userID, 30)
+}
+
+// ActivatePanicMode activates panic mode, returning crisis resources and grounding exercises.
+// Requirements: 8.5 - Crisis resources + quick grounding.
+func (s *DefaultWellnessService) ActivatePanicMode(ctx context.Context, location *models.Location) (*models.PanicResponse, error) {
+	// Get emergency resources
+	emergencyResources, err := s.resourceRepo.GetEmergency(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	// If location provided, get nearby resources too (optional logic)
+	// For now, focusing on immediate emergency hotlines.
+
+	// Get grounding exercises
+	exercises, err := s.wellnessRepo.GetGroundingExercises(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	// Filter for quick exercises if needed, but for now return all suitable for panic.
+	// In a real scenario, we might pick specific "quick" ones.
+
+	return &models.PanicResponse{
+		CrisisResources:    emergencyResources,
+		GroundingExercises: exercises,
+	}, nil
+}
+
+// Ensure WellnessService interface is implemented
+var _ WellnessService = (*DefaultWellnessService)(nil)
+
+// ModerationService defines the interfance for content moderation.
+type ModerationService interface {
+	ScanContent(ctx context.Context, content string) (models.ModerationStatus, error)
+	QueueForReview(ctx context.Context, itemID string, contentType string, status models.ModerationStatus) error
+	GetQueue(ctx context.Context, pagination repositories.Pagination) ([]models.Story, error)
+	Approve(ctx context.Context, id string) error
+	Reject(ctx context.Context, id string, reason string) error
+}
+
+// DefaultModerationService implements ModerationService.
+type DefaultModerationService struct {
+	storyRepo repositories.StoryRepository
+}
+
+// NewModerationService creates a new DefaultModerationService.
+func NewModerationService(storyRepo repositories.StoryRepository) *DefaultModerationService {
+	return &DefaultModerationService{
+		storyRepo: storyRepo,
+	}
+}
+
+// ScanContent analyzes content for potential issues.
+// Requirements: 9.1 - Automated scanning for PII and threats.
+func (s *DefaultModerationService) ScanContent(ctx context.Context, content string) (models.ModerationStatus, error) {
+	lowerContent := strings.ToLower(content)
+
+	// Priority threats (Requirements 9.5)
+	if strings.Contains(lowerContent, "kill") || 
+	   strings.Contains(lowerContent, "suicide") || 
+	   strings.Contains(lowerContent, "hurt myself") {
+		return models.StatusPriority, nil
+	}
+
+	// Potential PII or other flags (Requirements 9.2)
+	// Simple heuristic for demo: phone numbers or emails
+	if strings.Contains(lowerContent, "@") || strings.Contains(lowerContent, "04") { // Very basic PII check
+		return models.StatusPending, nil
+	}
+
+	// Default to pending for all new content (Requirements 2.2)
+	// "All stories must be scanned... If approved, status becomes Approved"
+	// But initial status is Pending unless Priority.
+	return models.StatusPending, nil
+}
+
+// QueueForReview is a placeholder for external queue integration, currently handled via DB status.
+func (s *DefaultModerationService) QueueForReview(ctx context.Context, itemID string, contentType string, status models.ModerationStatus) error {
+	// In a real system, this might publish to a message queue.
+	// For now, the status on the entity itself serves as the queue marker.
+	return nil
+}
+
+// GetQueue retrieves items pending review.
+func (s *DefaultModerationService) GetQueue(ctx context.Context, pagination repositories.Pagination) ([]models.Story, error) {
+	// Priority items first, then Pending
+	priorityItems, err := s.storyRepo.ListByStatus(ctx, models.StatusPriority, pagination)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(priorityItems) >= pagination.PageSize {
+		return priorityItems, nil
+	}
+
+	// Fetch remaining from Pending
+	remaining := pagination.PageSize - len(priorityItems)
+	pendingPagination := repositories.Pagination{Page: 1, PageSize: remaining}
+	
+	pendingItems, err := s.storyRepo.ListByStatus(ctx, models.StatusPending, pendingPagination)
+	if err != nil {
+		return nil, err
+	}
+
+	return append(priorityItems, pendingItems...), nil
+}
+
+// Approve updates content status to Approved.
+// Requirements: 9.3 - Approval makes content visible.
+func (s *DefaultModerationService) Approve(ctx context.Context, id string) error {
+	story, err := s.storyRepo.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	story.Status = models.StatusApproved
+	story.UpdatedAt = time.Now().UTC()
+	return s.storyRepo.Update(ctx, story)
+}
+
+// Reject updates content status to Rejected.
+// Requirements: 9.4 - Rejection updates status.
+func (s *DefaultModerationService) Reject(ctx context.Context, id string, reason string) error {
+	story, err := s.storyRepo.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	story.Status = models.StatusRejected
+	story.UpdatedAt = time.Now().UTC()
+	// In a real system, we'd store the rejection reason/audit log here
+	return s.storyRepo.Update(ctx, story)
+}
+
+// Ensure ModerationService interface is implemented
+var _ ModerationService = (*DefaultModerationService)(nil)
