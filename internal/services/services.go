@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/thenewkenya/companion/internal/crypto"
@@ -459,3 +460,236 @@ func (s *DefaultStoryService) AddComment(ctx context.Context, userID, storyID st
 
 // Ensure StoryService interface is implemented
 var _ StoryService = (*DefaultStoryService)(nil)
+
+// VaultService defines the interface for vault operations.
+type VaultService interface {
+	CreateItem(ctx context.Context, userID string, req dto.CreateVaultItemRequest) (*models.VaultItem, error)
+	GetItem(ctx context.Context, userID, itemID string) (*models.VaultItem, error)
+	ListItems(ctx context.Context, userID string, pagination repositories.Pagination) ([]models.VaultItem, error)
+	DeleteItem(ctx context.Context, userID, itemID string) error
+	UploadFile(ctx context.Context, userID string, file dto.FileUpload) (*models.VaultItem, error)
+	Export(ctx context.Context, userID string) (*models.VaultExport, error)
+}
+
+// DefaultVaultService implements VaultService.
+type DefaultVaultService struct {
+	vaultRepo repositories.VaultRepository
+}
+
+// NewVaultService creates a new DefaultVaultService.
+func NewVaultService(vaultRepo repositories.VaultRepository) *DefaultVaultService {
+	return &DefaultVaultService{
+		vaultRepo: vaultRepo,
+	}
+}
+
+// CreateItem creates a new vault item with a timestamp.
+// Requirements: 3.1, 3.2 - Stores encrypted content with timestamp.
+func (s *DefaultVaultService) CreateItem(ctx context.Context, userID string, req dto.CreateVaultItemRequest) (*models.VaultItem, error) {
+	itemID, err := crypto.GenerateAnonymousID()
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now().UTC()
+	item := &models.VaultItem{
+		ID:                itemID,
+		UserID:            userID,
+		Type:              req.Type,
+		EncryptedContent:  req.EncryptedContent,
+		EncryptedMetadata: req.EncryptedMetadata,
+		Timestamp:         now, // Property 11: File upload generates timestamp
+		CreatedAt:         now,
+	}
+
+	if err := s.vaultRepo.CreateItem(ctx, item); err != nil {
+		return nil, err
+	}
+
+	return item, nil
+}
+
+// GetItem retrieves a vault item by ID.
+// Requirements: 3.3 - Returns encrypted content for client-side decryption.
+func (s *DefaultVaultService) GetItem(ctx context.Context, userID, itemID string) (*models.VaultItem, error) {
+	return s.vaultRepo.GetItemByID(ctx, userID, itemID)
+}
+
+// ListItems returns all vault items for a user.
+func (s *DefaultVaultService) ListItems(ctx context.Context, userID string, pagination repositories.Pagination) ([]models.VaultItem, error) {
+	return s.vaultRepo.ListByUserID(ctx, userID, pagination)
+}
+
+// DeleteItem permanently removes a vault item.
+// Requirements: 3.5 - Permanent deletion (Property 13).
+func (s *DefaultVaultService) DeleteItem(ctx context.Context, userID, itemID string) error {
+	return s.vaultRepo.DeleteItem(ctx, userID, itemID)
+}
+
+// UploadFile creates a vault item from an encrypted file upload.
+// Requirements: 3.2 - Generates timestamp for uploads (Property 11).
+func (s *DefaultVaultService) UploadFile(ctx context.Context, userID string, file dto.FileUpload) (*models.VaultItem, error) {
+	itemID, err := crypto.GenerateAnonymousID()
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now().UTC()
+	item := &models.VaultItem{
+		ID:                itemID,
+		UserID:            userID,
+		Type:              models.VaultItemFile,
+		EncryptedContent:  file.EncryptedData,
+		EncryptedMetadata: file.EncryptedMetadata,
+		Timestamp:         now, // Property 11: Non-zero timestamp
+		CreatedAt:         now,
+	}
+
+	if err := s.vaultRepo.CreateItem(ctx, item); err != nil {
+		return nil, err
+	}
+
+	return item, nil
+}
+
+// Export returns all vault items for a user with a checksum.
+// Requirements: 3.4 - Complete export with timestamps (Property 12).
+func (s *DefaultVaultService) Export(ctx context.Context, userID string) (*models.VaultExport, error) {
+	// Get all items (use large pagination to get everything)
+	items, err := s.vaultRepo.ListByUserID(ctx, userID, repositories.Pagination{Page: 1, PageSize: 10000})
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now().UTC()
+
+	// Generate checksum from item IDs and timestamps
+	checksum := generateExportChecksum(items, now)
+
+	export := &models.VaultExport{
+		UserID:     userID,
+		Items:      items,
+		ExportedAt: now,
+		Checksum:   checksum,
+	}
+
+	return export, nil
+}
+
+// generateExportChecksum creates a checksum for the export based on items.
+func generateExportChecksum(items []models.VaultItem, exportTime time.Time) string {
+	// Simple checksum: hash of item count + export timestamp
+	data := []byte(exportTime.String())
+	for _, item := range items {
+		data = append(data, []byte(item.ID)...)
+		data = append(data, []byte(item.Timestamp.String())...)
+	}
+	// Use a simple hash representation
+	hash := crypto.DeriveKey(data, []byte("export-checksum-salt"))
+	return hex.EncodeToString(hash[:16])
+}
+
+// Ensure VaultService interface is implemented
+var _ VaultService = (*DefaultVaultService)(nil)
+
+// PatternService defines the interface for pattern recognition operations.
+type PatternService interface {
+	GetLocationPatterns(ctx context.Context, location models.Location, radius float64) (*models.PatternData, error)
+	GetTrends(ctx context.Context, filters dto.TrendFilters) ([]models.Trend, error)
+	ContributeData(ctx context.Context, data dto.ContributePatternDataRequest) error
+}
+
+// DefaultPatternService implements PatternService.
+type DefaultPatternService struct {
+	patternRepo repositories.PatternRepository
+}
+
+// NewPatternService creates a new DefaultPatternService.
+func NewPatternService(patternRepo repositories.PatternRepository) *DefaultPatternService {
+	return &DefaultPatternService{
+		patternRepo: patternRepo,
+	}
+}
+
+// GetLocationPatterns retrieves anonymized pattern data for a location.
+// Requirements: 4.1, 4.2, 4.3, 4.4 - Returns aggregates only, with suppression.
+func (s *DefaultPatternService) GetLocationPatterns(ctx context.Context, location models.Location, radius float64) (*models.PatternData, error) {
+	patternData, err := s.patternRepo.GetByLocation(ctx, location, radius)
+	if err != nil {
+		return nil, err
+	}
+
+	// Property 15: Minimum threshold suppression
+	if patternData.TotalIncidents < 5 {
+		// Return suppressed data with no details
+		return &models.PatternData{
+			Location:       location,
+			Radius:         radius,
+			TotalIncidents: 0,
+			ByType:         nil,
+			Trends:         nil,
+			MinThreshold:   5,
+			IsSuppressed:   true,
+		}, nil
+	}
+
+	// Property 16: Response contains only aggregates (no individual incidents)
+	// The PatternData struct already only contains aggregates
+	return patternData, nil
+}
+
+// GetTrends retrieves trend data based on filters.
+func (s *DefaultPatternService) GetTrends(ctx context.Context, filters dto.TrendFilters) ([]models.Trend, error) {
+	repoFilters := repositories.TrendFilters{
+		IncidentType: filters.IncidentType,
+	}
+	return s.patternRepo.GetTrends(ctx, repoFilters)
+}
+
+// ContributeData adds anonymized incident data for pattern recognition.
+// Requirements: 4.1, 4.4 - Anonymizes data (strips IDs, hashes locations).
+func (s *DefaultPatternService) ContributeData(ctx context.Context, data dto.ContributePatternDataRequest) error {
+	incidentID, err := crypto.GenerateAnonymousID()
+	if err != nil {
+		return err
+	}
+
+	// Property 14: Pattern data anonymization
+	// - No user IDs stored
+	// - Location hashed to grid cell
+	// - No exact timestamps (round to day)
+	locationHash := hashLocation(data.Location)
+	gridCell := calculateGridCell(data.Location)
+
+	now := time.Now().UTC()
+	// Round timestamp to start of day to reduce precision
+	roundedTime := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+
+	incident := &models.AnonymizedIncident{
+		ID:           incidentID,
+		LocationHash: locationHash,
+		IncidentType: data.IncidentType,
+		Timestamp:    roundedTime,
+		GridCell:     gridCell,
+	}
+
+	return s.patternRepo.AddIncident(ctx, incident)
+}
+
+// hashLocation creates a hash of a location for anonymization.
+func hashLocation(location models.Location) string {
+	data := []byte(fmt.Sprintf("%.4f,%.4f", location.Latitude, location.Longitude))
+	hash := crypto.DeriveKey(data, []byte("location-hash-salt"))
+	return hex.EncodeToString(hash[:16])
+}
+
+// calculateGridCell returns a grid cell identifier for a location.
+func calculateGridCell(location models.Location) string {
+	// Round to 2 decimal places to create grid cells (~1km cells)
+	latCell := int(location.Latitude * 100)
+	lonCell := int(location.Longitude * 100)
+	return fmt.Sprintf("%d,%d", latCell, lonCell)
+}
+
+// Ensure PatternService interface is implemented
+var _ PatternService = (*DefaultPatternService)(nil)

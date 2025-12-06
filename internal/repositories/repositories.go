@@ -4,6 +4,7 @@ package repositories
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -810,3 +811,376 @@ func (r *InMemoryStoryRepository) DeleteCommentsByStoryID(ctx context.Context, s
 // Ensure StoryRepository interfaces are implemented
 var _ StoryRepository = (*PostgresStoryRepository)(nil)
 var _ StoryRepository = (*InMemoryStoryRepository)(nil)
+
+// VaultRepository defines the interface for vault data access.
+type VaultRepository interface {
+	CreateItem(ctx context.Context, item *models.VaultItem) error
+	GetItemByID(ctx context.Context, userID, itemID string) (*models.VaultItem, error)
+	ListByUserID(ctx context.Context, userID string, pagination Pagination) ([]models.VaultItem, error)
+	DeleteItem(ctx context.Context, userID, itemID string) error
+	DeleteAllByUserID(ctx context.Context, userID string) error
+}
+
+// ErrVaultItemNotFound is returned when a vault item is not found.
+var ErrVaultItemNotFound = errors.New("vault item not found")
+
+// PostgresVaultRepository implements VaultRepository using PostgreSQL.
+type PostgresVaultRepository struct {
+	db *pgxpool.Pool
+}
+
+// NewPostgresVaultRepository creates a new PostgresVaultRepository.
+func NewPostgresVaultRepository(db *pgxpool.Pool) *PostgresVaultRepository {
+	return &PostgresVaultRepository{db: db}
+}
+
+// CreateItem inserts a new vault item into the database.
+func (r *PostgresVaultRepository) CreateItem(ctx context.Context, item *models.VaultItem) error {
+	query := `
+		INSERT INTO vault_items (id, user_id, type, encrypted_content, encrypted_metadata, timestamp, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+	`
+	_, err := r.db.Exec(ctx, query,
+		item.ID,
+		item.UserID,
+		item.Type,
+		item.EncryptedContent,
+		item.EncryptedMetadata,
+		item.Timestamp,
+		item.CreatedAt,
+	)
+	return err
+}
+
+// GetItemByID retrieves a vault item by its ID and user ID.
+func (r *PostgresVaultRepository) GetItemByID(ctx context.Context, userID, itemID string) (*models.VaultItem, error) {
+	query := `
+		SELECT id, user_id, type, encrypted_content, encrypted_metadata, timestamp, created_at
+		FROM vault_items WHERE id = $1 AND user_id = $2
+	`
+	item := &models.VaultItem{}
+	err := r.db.QueryRow(ctx, query, itemID, userID).Scan(
+		&item.ID,
+		&item.UserID,
+		&item.Type,
+		&item.EncryptedContent,
+		&item.EncryptedMetadata,
+		&item.Timestamp,
+		&item.CreatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrVaultItemNotFound
+		}
+		return nil, err
+	}
+	return item, nil
+}
+
+// ListByUserID returns all vault items for a user with pagination.
+func (r *PostgresVaultRepository) ListByUserID(ctx context.Context, userID string, pagination Pagination) ([]models.VaultItem, error) {
+	offset := (pagination.Page - 1) * pagination.PageSize
+	query := `
+		SELECT id, user_id, type, encrypted_content, encrypted_metadata, timestamp, created_at
+		FROM vault_items 
+		WHERE user_id = $1
+		ORDER BY timestamp DESC
+		LIMIT $2 OFFSET $3
+	`
+	rows, err := r.db.Query(ctx, query, userID, pagination.PageSize, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var items []models.VaultItem
+	for rows.Next() {
+		var item models.VaultItem
+		err := rows.Scan(
+			&item.ID,
+			&item.UserID,
+			&item.Type,
+			&item.EncryptedContent,
+			&item.EncryptedMetadata,
+			&item.Timestamp,
+			&item.CreatedAt,
+		)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+// DeleteItem removes a vault item from the database.
+func (r *PostgresVaultRepository) DeleteItem(ctx context.Context, userID, itemID string) error {
+	query := `DELETE FROM vault_items WHERE id = $1 AND user_id = $2`
+	result, err := r.db.Exec(ctx, query, itemID, userID)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() == 0 {
+		return ErrVaultItemNotFound
+	}
+	return nil
+}
+
+// DeleteAllByUserID removes all vault items for a user.
+func (r *PostgresVaultRepository) DeleteAllByUserID(ctx context.Context, userID string) error {
+	query := `DELETE FROM vault_items WHERE user_id = $1`
+	_, err := r.db.Exec(ctx, query, userID)
+	return err
+}
+
+// InMemoryVaultRepository implements VaultRepository for testing.
+type InMemoryVaultRepository struct {
+	items map[string]*models.VaultItem
+}
+
+// NewInMemoryVaultRepository creates a new InMemoryVaultRepository.
+func NewInMemoryVaultRepository() *InMemoryVaultRepository {
+	return &InMemoryVaultRepository{
+		items: make(map[string]*models.VaultItem),
+	}
+}
+
+// CreateItem adds a vault item to the in-memory store.
+func (r *InMemoryVaultRepository) CreateItem(ctx context.Context, item *models.VaultItem) error {
+	r.items[item.ID] = item
+	return nil
+}
+
+// GetItemByID retrieves a vault item by ID from the in-memory store.
+func (r *InMemoryVaultRepository) GetItemByID(ctx context.Context, userID, itemID string) (*models.VaultItem, error) {
+	item, ok := r.items[itemID]
+	if !ok || item.UserID != userID {
+		return nil, ErrVaultItemNotFound
+	}
+	return item, nil
+}
+
+// ListByUserID returns all vault items for a user.
+func (r *InMemoryVaultRepository) ListByUserID(ctx context.Context, userID string, pagination Pagination) ([]models.VaultItem, error) {
+	var items []models.VaultItem
+	for _, item := range r.items {
+		if item.UserID == userID {
+			items = append(items, *item)
+		}
+	}
+	// Apply pagination
+	start := (pagination.Page - 1) * pagination.PageSize
+	if start >= len(items) {
+		return []models.VaultItem{}, nil
+	}
+	end := start + pagination.PageSize
+	if end > len(items) {
+		end = len(items)
+	}
+	return items[start:end], nil
+}
+
+// DeleteItem removes a vault item from the in-memory store.
+func (r *InMemoryVaultRepository) DeleteItem(ctx context.Context, userID, itemID string) error {
+	item, ok := r.items[itemID]
+	if !ok || item.UserID != userID {
+		return ErrVaultItemNotFound
+	}
+	delete(r.items, itemID)
+	return nil
+}
+
+// DeleteAllByUserID removes all vault items for a user.
+func (r *InMemoryVaultRepository) DeleteAllByUserID(ctx context.Context, userID string) error {
+	for id, item := range r.items {
+		if item.UserID == userID {
+			delete(r.items, id)
+		}
+	}
+	return nil
+}
+
+// GetAllByUserID returns all vault items for a user (for export).
+func (r *InMemoryVaultRepository) GetAllByUserID(ctx context.Context, userID string) ([]models.VaultItem, error) {
+	var items []models.VaultItem
+	for _, item := range r.items {
+		if item.UserID == userID {
+			items = append(items, *item)
+		}
+	}
+	return items, nil
+}
+
+// Ensure VaultRepository interfaces are implemented
+var _ VaultRepository = (*PostgresVaultRepository)(nil)
+var _ VaultRepository = (*InMemoryVaultRepository)(nil)
+
+// PatternRepository defines the interface for pattern data access.
+type PatternRepository interface {
+	AddIncident(ctx context.Context, incident *models.AnonymizedIncident) error
+	GetByLocation(ctx context.Context, location models.Location, radius float64) (*models.PatternData, error)
+	GetTrends(ctx context.Context, filters TrendFilters) ([]models.Trend, error)
+	GetIncidentCount(ctx context.Context, location models.Location, radius float64) (int, error)
+}
+
+// TrendFilters represents filters for trend queries.
+type TrendFilters struct {
+	IncidentType string
+	StartDate    string
+	EndDate      string
+}
+
+// PostgresPatternRepository implements PatternRepository using PostgreSQL.
+type PostgresPatternRepository struct {
+	db *pgxpool.Pool
+}
+
+// NewPostgresPatternRepository creates a new PostgresPatternRepository.
+func NewPostgresPatternRepository(db *pgxpool.Pool) *PostgresPatternRepository {
+	return &PostgresPatternRepository{db: db}
+}
+
+// AddIncident inserts an anonymized incident into the database.
+func (r *PostgresPatternRepository) AddIncident(ctx context.Context, incident *models.AnonymizedIncident) error {
+	query := `
+		INSERT INTO anonymized_incidents (id, location_hash, incident_type, timestamp, grid_cell)
+		VALUES ($1, $2, $3, $4, $5)
+	`
+	_, err := r.db.Exec(ctx, query,
+		incident.ID,
+		incident.LocationHash,
+		incident.IncidentType,
+		incident.Timestamp,
+		incident.GridCell,
+	)
+	return err
+}
+
+// GetByLocation retrieves aggregated pattern data for a location.
+func (r *PostgresPatternRepository) GetByLocation(ctx context.Context, location models.Location, radius float64) (*models.PatternData, error) {
+	// Calculate grid cell for the location
+	gridCell := calculateGridCell(location)
+
+	// Get incidents in the grid cell area
+	query := `
+		SELECT incident_type, COUNT(*) as count
+		FROM anonymized_incidents
+		WHERE grid_cell = $1
+		GROUP BY incident_type
+	`
+	rows, err := r.db.Query(ctx, query, gridCell)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	byType := make(map[string]int)
+	totalIncidents := 0
+	for rows.Next() {
+		var incidentType string
+		var count int
+		if err := rows.Scan(&incidentType, &count); err != nil {
+			return nil, err
+		}
+		byType[incidentType] = count
+		totalIncidents += count
+	}
+
+	return &models.PatternData{
+		Location:       location,
+		Radius:         radius,
+		TotalIncidents: totalIncidents,
+		ByType:         byType,
+		Trends:         []models.Trend{},
+		MinThreshold:   5,
+		IsSuppressed:   totalIncidents < 5,
+	}, nil
+}
+
+// GetTrends retrieves trend data based on filters.
+func (r *PostgresPatternRepository) GetTrends(ctx context.Context, filters TrendFilters) ([]models.Trend, error) {
+	// Simplified implementation - returns empty trends for now
+	return []models.Trend{}, nil
+}
+
+// GetIncidentCount returns the count of incidents in a location.
+func (r *PostgresPatternRepository) GetIncidentCount(ctx context.Context, location models.Location, radius float64) (int, error) {
+	gridCell := calculateGridCell(location)
+	query := `SELECT COUNT(*) FROM anonymized_incidents WHERE grid_cell = $1`
+	var count int
+	err := r.db.QueryRow(ctx, query, gridCell).Scan(&count)
+	return count, err
+}
+
+// InMemoryPatternRepository implements PatternRepository for testing.
+type InMemoryPatternRepository struct {
+	incidents map[string]*models.AnonymizedIncident
+}
+
+// NewInMemoryPatternRepository creates a new InMemoryPatternRepository.
+func NewInMemoryPatternRepository() *InMemoryPatternRepository {
+	return &InMemoryPatternRepository{
+		incidents: make(map[string]*models.AnonymizedIncident),
+	}
+}
+
+// AddIncident adds an incident to the in-memory store.
+func (r *InMemoryPatternRepository) AddIncident(ctx context.Context, incident *models.AnonymizedIncident) error {
+	r.incidents[incident.ID] = incident
+	return nil
+}
+
+// GetByLocation retrieves aggregated pattern data.
+func (r *InMemoryPatternRepository) GetByLocation(ctx context.Context, location models.Location, radius float64) (*models.PatternData, error) {
+	gridCell := calculateGridCell(location)
+
+	byType := make(map[string]int)
+	totalIncidents := 0
+
+	for _, incident := range r.incidents {
+		if incident.GridCell == gridCell {
+			byType[incident.IncidentType]++
+			totalIncidents++
+		}
+	}
+
+	return &models.PatternData{
+		Location:       location,
+		Radius:         radius,
+		TotalIncidents: totalIncidents,
+		ByType:         byType,
+		Trends:         []models.Trend{},
+		MinThreshold:   5,
+		IsSuppressed:   totalIncidents < 5,
+	}, nil
+}
+
+// GetTrends retrieves trend data.
+func (r *InMemoryPatternRepository) GetTrends(ctx context.Context, filters TrendFilters) ([]models.Trend, error) {
+	return []models.Trend{}, nil
+}
+
+// GetIncidentCount returns the count of incidents.
+func (r *InMemoryPatternRepository) GetIncidentCount(ctx context.Context, location models.Location, radius float64) (int, error) {
+	gridCell := calculateGridCell(location)
+	count := 0
+	for _, incident := range r.incidents {
+		if incident.GridCell == gridCell {
+			count++
+		}
+	}
+	return count, nil
+}
+
+// calculateGridCell returns a grid cell identifier for a location.
+// Uses a simple grid system (0.01 degree cells, ~1km at equator).
+func calculateGridCell(location models.Location) string {
+	// Round to 2 decimal places to create grid cells
+	latCell := int(location.Latitude * 100)
+	lonCell := int(location.Longitude * 100)
+	return fmt.Sprintf("%d,%d", latCell, lonCell)
+}
+
+// Ensure PatternRepository interfaces are implemented
+var _ PatternRepository = (*PostgresPatternRepository)(nil)
+var _ PatternRepository = (*InMemoryPatternRepository)(nil)

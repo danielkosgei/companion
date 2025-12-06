@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/thenewkenya/companion/internal/dto"
+	"github.com/thenewkenya/companion/internal/models"
 	"github.com/thenewkenya/companion/internal/repositories"
 	"github.com/thenewkenya/companion/internal/services"
 	apierrors "github.com/thenewkenya/companion/pkg/errors"
@@ -455,4 +456,296 @@ func (h *StoryHandler) AddComment(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(comment)
+}
+
+// VaultHandler handles vault-related HTTP requests.
+type VaultHandler struct {
+	vaultService services.VaultService
+}
+
+// NewVaultHandler creates a new VaultHandler.
+func NewVaultHandler(vaultService services.VaultService) *VaultHandler {
+	return &VaultHandler{vaultService: vaultService}
+}
+
+// CreateItem handles vault item creation.
+// POST /api/v1/vault/items
+// Requirements: 3.1, 3.2 - Stores encrypted content with timestamp.
+func (h *VaultHandler) CreateItem(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(UserIDKey).(string)
+	if !ok || userID == "" {
+		apierrors.WriteError(w, apierrors.ErrAuthTokenExpired)
+		return
+	}
+
+	var req dto.CreateVaultItemRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field": "body",
+			"error": "invalid request body",
+		})
+		return
+	}
+
+	if len(req.EncryptedContent) == 0 {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field":   "encrypted_content",
+			"message": "encrypted content is required",
+		})
+		return
+	}
+
+	item, err := h.vaultService.CreateItem(r.Context(), userID, req)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(item)
+}
+
+// GetItem handles retrieving a single vault item.
+// GET /api/v1/vault/items/{id}
+// Requirements: 3.3 - Returns encrypted content for client-side decryption.
+func (h *VaultHandler) GetItem(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(UserIDKey).(string)
+	if !ok || userID == "" {
+		apierrors.WriteError(w, apierrors.ErrAuthTokenExpired)
+		return
+	}
+
+	itemID := r.PathValue("id")
+	if itemID == "" {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field":   "id",
+			"message": "item ID is required",
+		})
+		return
+	}
+
+	item, err := h.vaultService.GetItem(r.Context(), userID, itemID)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrNotFoundVaultItem)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(item)
+}
+
+// ListItems handles listing vault items.
+// GET /api/v1/vault/items
+func (h *VaultHandler) ListItems(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(UserIDKey).(string)
+	if !ok || userID == "" {
+		apierrors.WriteError(w, apierrors.ErrAuthTokenExpired)
+		return
+	}
+
+	// Parse pagination parameters
+	page := 1
+	pageSize := 20
+	// TODO: Parse from query params
+
+	pagination := repositories.Pagination{
+		Page:     page,
+		PageSize: pageSize,
+	}
+
+	items, err := h.vaultService.ListItems(r.Context(), userID, pagination)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"items": items,
+		"page":  page,
+		"size":  len(items),
+	})
+}
+
+// DeleteItem handles vault item deletion.
+// DELETE /api/v1/vault/items/{id}
+// Requirements: 3.5 - Permanent deletion.
+func (h *VaultHandler) DeleteItem(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(UserIDKey).(string)
+	if !ok || userID == "" {
+		apierrors.WriteError(w, apierrors.ErrAuthTokenExpired)
+		return
+	}
+
+	itemID := r.PathValue("id")
+	if itemID == "" {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field":   "id",
+			"message": "item ID is required",
+		})
+		return
+	}
+
+	err := h.vaultService.DeleteItem(r.Context(), userID, itemID)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrNotFoundVaultItem)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// UploadFile handles encrypted file upload.
+// POST /api/v1/vault/upload
+// Requirements: 3.2 - Generates timestamp for uploads.
+func (h *VaultHandler) UploadFile(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(UserIDKey).(string)
+	if !ok || userID == "" {
+		apierrors.WriteError(w, apierrors.ErrAuthTokenExpired)
+		return
+	}
+
+	var req dto.FileUpload
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field": "body",
+			"error": "invalid request body",
+		})
+		return
+	}
+
+	if len(req.EncryptedData) == 0 {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field":   "encrypted_data",
+			"message": "encrypted data is required",
+		})
+		return
+	}
+
+	item, err := h.vaultService.UploadFile(r.Context(), userID, req)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(item)
+}
+
+// Export handles vault export.
+// GET /api/v1/vault/export
+// Requirements: 3.4 - Complete export with timestamps.
+func (h *VaultHandler) Export(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(UserIDKey).(string)
+	if !ok || userID == "" {
+		apierrors.WriteError(w, apierrors.ErrAuthTokenExpired)
+		return
+	}
+
+	export, err := h.vaultService.Export(r.Context(), userID)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(export)
+}
+
+// PatternHandler handles pattern recognition HTTP requests.
+type PatternHandler struct {
+	patternService services.PatternService
+}
+
+// NewPatternHandler creates a new PatternHandler.
+func NewPatternHandler(patternService services.PatternService) *PatternHandler {
+	return &PatternHandler{patternService: patternService}
+}
+
+// GetLocationPatterns handles retrieving pattern data for a location.
+// GET /api/v1/patterns/location
+// Requirements: 4.1, 4.2, 4.3 - Returns anonymized aggregates with threshold suppression.
+func (h *PatternHandler) GetLocationPatterns(w http.ResponseWriter, r *http.Request) {
+	var req dto.LocationQueryRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidLocation, map[string]interface{}{
+			"field": "body",
+			"error": "invalid request body",
+		})
+		return
+	}
+
+	radius := req.Radius
+	if radius == 0 {
+		radius = 1.0 // Default 1km radius
+	}
+
+	location := models.Location{
+		Latitude:  req.Latitude,
+		Longitude: req.Longitude,
+	}
+
+	patterns, err := h.patternService.GetLocationPatterns(r.Context(), location, radius)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(patterns)
+}
+
+// GetTrends handles retrieving trend data.
+// GET /api/v1/patterns/trends
+func (h *PatternHandler) GetTrends(w http.ResponseWriter, r *http.Request) {
+	// Parse query params for filters
+	filters := dto.TrendFilters{
+		IncidentType: r.URL.Query().Get("incident_type"),
+	}
+
+	trends, err := h.patternService.GetTrends(r.Context(), filters)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"trends": trends,
+	})
+}
+
+// ContributeData handles contribution of anonymized incident data.
+// POST /api/v1/patterns/contribute
+// Requirements: 4.1, 4.4 - Anonymizes and stores pattern data.
+func (h *PatternHandler) ContributeData(w http.ResponseWriter, r *http.Request) {
+	var req dto.ContributePatternDataRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidLocation, map[string]interface{}{
+			"field": "body",
+			"error": "invalid request body",
+		})
+		return
+	}
+
+	if req.IncidentType == "" {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field":   "incident_type",
+			"message": "incident type is required",
+		})
+		return
+	}
+
+	err := h.patternService.ContributeData(r.Context(), req)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"message": "Data contributed successfully",
+	})
 }
