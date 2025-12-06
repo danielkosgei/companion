@@ -1,0 +1,54 @@
+# Git
+.git
+.gitignore
+.github
+
+# Documentation
+*.md
+LICENSE
+openapi.yaml
+
+# Development files
+.env
+.env.local
+.env.*.local
+compose.yaml
+.dockerignore
+Dockerfile
+
+# IDE
+.vscode
+.idea
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build artifacts
+companion
+*.exe
+*.dll
+*.so
+*.dylib
+coverage.out
+coverage.html
+
+# Test files
+*_test.go
+testdata
+
+# Temporary files
+tmp
+temp
+*.tmp
+*.log
+
+# Dependencies (will be downloaded in container)
+vendor
+
+# Migrations (not needed in container, using external DB)
+migrations
+
