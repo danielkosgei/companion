@@ -37,7 +37,8 @@ func TestStoryVisibilityRoundTrip(t *testing.T) {
 			visibility := visibilities[visibilityIdx%len(visibilities)]
 
 			storyRepo := repositories.NewInMemoryStoryRepository()
-			storyService := NewStoryService(storyRepo)
+			moderationService := NewModerationService(storyRepo)
+			storyService := NewStoryService(storyRepo, moderationService)
 
 			ctx := context.Background()
 			userID := "test-user-id"
@@ -80,7 +81,8 @@ func TestNewStoriesRequireModeration(t *testing.T) {
 			}
 
 			storyRepo := repositories.NewInMemoryStoryRepository()
-			storyService := NewStoryService(storyRepo)
+			moderationService := NewModerationService(storyRepo)
+			storyService := NewStoryService(storyRepo, moderationService)
 
 			ctx := context.Background()
 			userID := "test-user-id"
@@ -107,7 +109,8 @@ func TestNewStoriesRequireModeration(t *testing.T) {
 // Validates: Requirements 2.3
 func TestPublicListingExcludesUnmoderated(t *testing.T) {
 	storyRepo := repositories.NewInMemoryStoryRepository()
-	storyService := NewStoryService(storyRepo)
+	moderationService := NewModerationService(storyRepo)
+	storyService := NewStoryService(storyRepo, moderationService)
 
 	ctx := context.Background()
 	userID := "test-user-id"
@@ -178,7 +181,8 @@ func TestStoryUpdateResetModeration(t *testing.T) {
 			}
 
 			storyRepo := repositories.NewInMemoryStoryRepository()
-			storyService := NewStoryService(storyRepo)
+			moderationService := NewModerationService(storyRepo)
+			storyService := NewStoryService(storyRepo, moderationService)
 
 			ctx := context.Background()
 			userID := "test-user-id"
@@ -220,7 +224,8 @@ func TestStoryUpdateResetModeration(t *testing.T) {
 // Validates: Requirements 2.5
 func TestStoryDeletionCascadesToComments(t *testing.T) {
 	storyRepo := repositories.NewInMemoryStoryRepository()
-	storyService := NewStoryService(storyRepo)
+	moderationService := NewModerationService(storyRepo)
+	storyService := NewStoryService(storyRepo, moderationService)
 
 	ctx := context.Background()
 	userID := "test-user-id"
@@ -282,7 +287,8 @@ func TestStoryDeletionCascadesToComments(t *testing.T) {
 // Validates: Requirements 2.6
 func TestSupportGroupVisibilityRestrictsAccess(t *testing.T) {
 	storyRepo := repositories.NewInMemoryStoryRepository()
-	storyService := NewStoryService(storyRepo)
+	moderationService := NewModerationService(storyRepo)
+	storyService := NewStoryService(storyRepo, moderationService)
 
 	ctx := context.Background()
 	authorID := "author-id"
@@ -347,7 +353,8 @@ func TestCommentsUseAnonymousIdentifiers(t *testing.T) {
 			}
 
 			storyRepo := repositories.NewInMemoryStoryRepository()
-			storyService := NewStoryService(storyRepo)
+			moderationService := NewModerationService(storyRepo)
+			storyService := NewStoryService(storyRepo, moderationService)
 
 			ctx := context.Background()
 			userID := "actual-user-id"
