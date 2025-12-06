@@ -35,6 +35,7 @@ func (e *APIError) WriteJSON(w http.ResponseWriter, statusCode int) {
 }
 
 // Error code constants organized by category.
+// #nosec G101 -- These are error code constants, not credentials
 const (
 	// Authentication errors (401)
 	ErrAuthInvalidCredentials = "AUTH_INVALID_CREDENTIALS"

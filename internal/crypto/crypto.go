@@ -79,6 +79,7 @@ func Encrypt(plaintext, key []byte) ([]byte, error) {
 	}
 
 	// Seal appends the ciphertext and auth tag to nonce
+	// #nosec G407 -- nonce is randomly generated above, not hardcoded
 	ciphertext := gcm.Seal(nonce, nonce, plaintext, nil)
 	return ciphertext, nil
 }
