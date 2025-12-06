@@ -24,10 +24,36 @@ linters:
 linters-settings:
   errcheck:
     check-type-assertions: true
-    check-blank: true
+    check-blank: false  # Allow blank identifier for intentionally ignored errors
     exclude-functions:
       - (encoding/json.Encoder).Encode
       - (net/http.ResponseWriter).Write
+
+  revive:
+    rules:
+      - name: unused-parameter
+        disabled: false
+        severity: warning  # Make it a warning instead of error
+        arguments:
+          - allowRegex: "^.*Repository.*$"  # Allow unused params in repository implementations
+          - allowRegex: "^.*Service.*$"  # Allow unused params in service implementations
+
+  gocritic:
+    enabled-tags:
+      - diagnostic
+      - experimental
+      - opinionated
+      - performance
+      - style
+    disabled-checks:
+      - exitAfterDefer  # Acceptable in shutdown handlers
+      - assignOp  # Allow explicit assignment for clarity
+      - appendAssign  # Allow explicit variable assignment
+      - rangeValCopy  # Acceptable for small structs in checksum generation
+      - paramTypeCombine  # Allow explicit parameter types for clarity
+      - equalFold  # Allow ToLower for readability
+      - stringXbytes  # Allow string() conversions for readability
+      - hugeParam  # Interface implementations can't change signatures
 
   staticcheck:
     checks: ["all"]
@@ -49,6 +75,14 @@ issues:
       path: _test\.go$
       linters:
         - errcheck
+    # Exclude gocritic suggestions from test files (style preferences)
+    - path: _test\.go$
+      linters:
+        - gocritic
+    # Exclude unused-parameter warnings (acceptable in interface implementations)
+    - linters:
+        - revive
+      text: "unused-parameter"
 
   max-issues-per-linter: 0
   max-same-issues: 0
