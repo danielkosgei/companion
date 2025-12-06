@@ -16,7 +16,7 @@ linters:
     - misspell
     - unparam
     - unconvert
-    - exportloopref
+    - copyloopvar
     - gosec
     - gocritic
     - revive
@@ -28,8 +28,6 @@ linters-settings:
     exclude-functions:
       - (encoding/json.Encoder).Encode
       - (net/http.ResponseWriter).Write
-    exclude: |
-      ^.*_test\.go$
 
   staticcheck:
     checks: ["all"]
