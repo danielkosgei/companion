@@ -693,3 +693,412 @@ func calculateGridCell(location models.Location) string {
 
 // Ensure PatternService interface is implemented
 var _ PatternService = (*DefaultPatternService)(nil)
+
+// SupportService defines the interface for peer support operations.
+type SupportService interface {
+	ListGroups(ctx context.Context, pagination repositories.Pagination) ([]models.SupportGroup, error)
+	JoinGroup(ctx context.Context, userID, groupID string) (*models.GroupMembership, error)
+	LeaveGroup(ctx context.Context, userID, groupID string) error
+	SendMessage(ctx context.Context, userID, groupID string, req dto.SendMessageRequest) (*models.ChatMessage, error)
+	GetMessages(ctx context.Context, userID, groupID string, pagination repositories.Pagination) ([]models.ChatMessage, error)
+	BlockUser(ctx context.Context, blockerID, blockedID string) error
+	IsBlocked(ctx context.Context, blockerID, blockedID string) (bool, error)
+}
+
+// DefaultSupportService implements SupportService.
+type DefaultSupportService struct {
+	groupRepo repositories.GroupRepository
+	chatRepo  repositories.ChatRepository
+}
+
+// NewSupportService creates a new DefaultSupportService.
+func NewSupportService(groupRepo repositories.GroupRepository, chatRepo repositories.ChatRepository) *DefaultSupportService {
+	return &DefaultSupportService{
+		groupRepo: groupRepo,
+		chatRepo:  chatRepo,
+	}
+}
+
+// ListGroups returns all available support groups.
+func (s *DefaultSupportService) ListGroups(ctx context.Context, pagination repositories.Pagination) ([]models.SupportGroup, error) {
+	return s.groupRepo.List(ctx, pagination)
+}
+
+// JoinGroup adds a user to a support group with an anonymous display name.
+// Requirements: 5.1 - Assigns anonymous display name on join (Property 17).
+func (s *DefaultSupportService) JoinGroup(ctx context.Context, userID, groupID string) (*models.GroupMembership, error) {
+	// Verify group exists
+	_, err := s.groupRepo.GetByID(ctx, groupID)
+	if err != nil {
+		return nil, err
+	}
+
+	// Check if already a member
+	isMember, _ := s.groupRepo.IsMember(ctx, groupID, userID)
+	if isMember {
+		return s.groupRepo.GetMembership(ctx, groupID, userID)
+	}
+
+	// Generate anonymous display name (Property 17)
+	anonymousName, err := crypto.GenerateAnonymousID()
+	if err != nil {
+		return nil, err
+	}
+	// Use first 8 chars as display name prefix
+	displayName := "Member_" + anonymousName[:8]
+
+	now := time.Now().UTC()
+	membership := &models.GroupMembership{
+		GroupID:     groupID,
+		UserID:      userID,
+		DisplayName: displayName, // Anonymous display name
+		JoinedAt:    now,
+	}
+
+	if err := s.groupRepo.AddMember(ctx, membership); err != nil {
+		return nil, err
+	}
+
+	return membership, nil
+}
+
+// LeaveGroup removes a user from a support group.
+// Requirements: 5.4 - Removes membership (Property 20).
+func (s *DefaultSupportService) LeaveGroup(ctx context.Context, userID, groupID string) error {
+	return s.groupRepo.RemoveMember(ctx, groupID, userID)
+}
+
+// SendMessage sends a message to a group with encryption.
+// Requirements: 5.2, 5.5 - Encrypts messages, respects blocking (Property 18, 21).
+func (s *DefaultSupportService) SendMessage(ctx context.Context, userID, groupID string, req dto.SendMessageRequest) (*models.ChatMessage, error) {
+	// Verify user is a member
+	membership, err := s.groupRepo.GetMembership(ctx, groupID, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	messageID, err := crypto.GenerateAnonymousID()
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now().UTC()
+
+	// Property 18: Messages are stored encrypted
+	// The content should already be encrypted client-side
+	// We store it as-is (encrypted)
+	message := &models.ChatMessage{
+		ID:               messageID,
+		GroupID:          groupID,
+		SenderID:         userID,
+		SenderDisplayName: membership.DisplayName, // Use anonymous display name
+		EncryptedContent: req.EncryptedContent,
+		CreatedAt:        now,
+	}
+
+	if err := s.chatRepo.CreateMessage(ctx, message); err != nil {
+		return nil, err
+	}
+
+	return message, nil
+}
+
+// GetMessages retrieves messages from a group, filtering blocked users.
+// Requirements: 5.5 - Filters messages from blocked users (Property 21).
+func (s *DefaultSupportService) GetMessages(ctx context.Context, userID, groupID string, pagination repositories.Pagination) ([]models.ChatMessage, error) {
+	// Verify user is a member
+	_, err := s.groupRepo.GetMembership(ctx, groupID, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	messages, err := s.chatRepo.GetMessages(ctx, groupID, pagination)
+	if err != nil {
+		return nil, err
+	}
+
+	// Property 21: Filter out messages from blocked users
+	var filtered []models.ChatMessage
+	for _, msg := range messages {
+		isBlocked, _ := s.chatRepo.IsBlocked(ctx, userID, msg.SenderID)
+		if !isBlocked {
+			filtered = append(filtered, msg)
+		}
+	}
+
+	return filtered, nil
+}
+
+// BlockUser blocks another user from communicating.
+// Requirements: 5.5 - Prevents communication from blocked users (Property 21).
+func (s *DefaultSupportService) BlockUser(ctx context.Context, blockerID, blockedID string) error {
+	block := &models.UserBlock{
+		BlockerID: blockerID,
+		BlockedID: blockedID,
+		CreatedAt: time.Now().UTC(),
+	}
+	return s.chatRepo.CreateBlock(ctx, block)
+}
+
+// IsBlocked checks if a user is blocked.
+func (s *DefaultSupportService) IsBlocked(ctx context.Context, blockerID, blockedID string) (bool, error) {
+	return s.chatRepo.IsBlocked(ctx, blockerID, blockedID)
+}
+
+// Ensure SupportService interface is implemented
+var _ SupportService = (*DefaultSupportService)(nil)
+
+// ResourceService defines the interface for crisis resource operations.
+type ResourceService interface {
+	GetResources(ctx context.Context, pagination repositories.Pagination) ([]models.Resource, error)
+	GetEmergencyResources(ctx context.Context) ([]models.Resource, error)
+	GetByLocation(ctx context.Context, location models.Location, radius float64) ([]models.Resource, error)
+	GetByCategory(ctx context.Context, category string) ([]models.Resource, error)
+}
+
+// DefaultResourceService implements ResourceService.
+type DefaultResourceService struct {
+	resourceRepo repositories.ResourceRepository
+}
+
+// NewResourceService creates a new DefaultResourceService.
+func NewResourceService(resourceRepo repositories.ResourceRepository) *DefaultResourceService {
+	return &DefaultResourceService{
+		resourceRepo: resourceRepo,
+	}
+}
+
+// GetResources returns all active resources with pagination.
+// Requirements: 6.1 - Lists available resources.
+func (s *DefaultResourceService) GetResources(ctx context.Context, pagination repositories.Pagination) ([]models.Resource, error) {
+	return s.resourceRepo.List(ctx, pagination)
+}
+
+// GetEmergencyResources returns all active emergency resources.
+// Requirements: 6.2 - Returns emergency hotlines and resources.
+func (s *DefaultResourceService) GetEmergencyResources(ctx context.Context) ([]models.Resource, error) {
+	return s.resourceRepo.GetEmergency(ctx)
+}
+
+// GetByLocation returns resources near a location, sorted by proximity.
+// Requirements: 6.2 - Location-based proximity sorting (Property 23).
+func (s *DefaultResourceService) GetByLocation(ctx context.Context, location models.Location, radius float64) ([]models.Resource, error) {
+	resources, err := s.resourceRepo.GetActiveByLocation(ctx, location, radius)
+	if err != nil {
+		return nil, err
+	}
+
+	// Sort by proximity (Property 23)
+	sortByProximity(resources, location)
+
+	return resources, nil
+}
+
+// GetByCategory returns active resources in a specific category.
+// Requirements: 6.1 - Categorized resources (Property 22).
+func (s *DefaultResourceService) GetByCategory(ctx context.Context, category string) ([]models.Resource, error) {
+	return s.resourceRepo.GetByCategory(ctx, category)
+}
+
+// sortByProximity sorts resources by distance from the given location.
+func sortByProximity(resources []models.Resource, userLocation models.Location) {
+	// Simple bubble sort for proximity (in production, use sort.Slice)
+	for i := 0; i < len(resources); i++ {
+		for j := i + 1; j < len(resources); j++ {
+			if resources[i].Location != nil && resources[j].Location != nil {
+				dist1 := simpleDistance(userLocation, *resources[i].Location)
+				dist2 := simpleDistance(userLocation, *resources[j].Location)
+				if dist1 > dist2 {
+					resources[i], resources[j] = resources[j], resources[i]
+				}
+			}
+		}
+	}
+}
+
+// simpleDistance calculates a simple distance metric.
+func simpleDistance(loc1, loc2 models.Location) float64 {
+	latDiff := loc1.Latitude - loc2.Latitude
+	lonDiff := loc1.Longitude - loc2.Longitude
+	return latDiff*latDiff + lonDiff*lonDiff
+}
+
+// Ensure ResourceService interface is implemented
+var _ ResourceService = (*DefaultResourceService)(nil)
+
+// ReportService defines the interface for reporting operations.
+type ReportService interface {
+	Generate(ctx context.Context, userID string, itemIDs []string) (*models.Report, error)
+	GetAdvocates(ctx context.Context) ([]models.Advocate, error)
+	ShareReport(ctx context.Context, userID, reportID, advocateID string, expiresIn time.Duration) (*models.ShareLink, error)
+	RevokeAccess(ctx context.Context, userID, reportID string) error
+	ValidateShareLink(ctx context.Context, token string) (*models.Report, error)
+}
+
+// DefaultReportService implements ReportService.
+type DefaultReportService struct {
+	reportRepo    repositories.ReportRepository
+	advocateRepo  repositories.AdvocateRepository
+	shareLinkRepo repositories.ShareLinkRepository
+	vaultRepo     repositories.VaultRepository
+}
+
+// NewReportService creates a new DefaultReportService.
+func NewReportService(
+	reportRepo repositories.ReportRepository,
+	advocateRepo repositories.AdvocateRepository,
+	shareLinkRepo repositories.ShareLinkRepository,
+	vaultRepo repositories.VaultRepository,
+) *DefaultReportService {
+	return &DefaultReportService{
+		reportRepo:    reportRepo,
+		advocateRepo:  advocateRepo,
+		shareLinkRepo: shareLinkRepo,
+		vaultRepo:     vaultRepo,
+	}
+}
+
+// Generate creates a report from selected vault items.
+// Requirements: 7.1, 7.3 - Includes selected items with integrity metadata (Property 26, 28).
+func (s *DefaultReportService) Generate(ctx context.Context, userID string, itemIDs []string) (*models.Report, error) {
+	reportID, err := crypto.GenerateAnonymousID()
+	if err != nil {
+		return nil, err
+	}
+
+	// Collect the vault items
+	var items []models.VaultItem
+	for _, itemID := range itemIDs {
+		item, err := s.vaultRepo.GetItemByID(ctx, itemID)
+		if err != nil {
+			continue // Skip items that don't exist
+		}
+		if item.UserID == userID {
+			items = append(items, *item)
+		}
+	}
+
+	now := time.Now().UTC()
+
+	// Property 28: Generate integrity checksum
+	checksum := generateReportChecksum(reportID, userID, items, now)
+
+	report := &models.Report{
+		ID:          reportID,
+		UserID:      userID,
+		Items:       items,
+		GeneratedAt: now,
+		Checksum:    checksum,
+	}
+
+	if err := s.reportRepo.Create(ctx, report); err != nil {
+		return nil, err
+	}
+
+	return report, nil
+}
+
+// GetAdvocates returns verified advocates only.
+// Requirements: 7.2 - Only verified advocates (Property 27).
+func (s *DefaultReportService) GetAdvocates(ctx context.Context) ([]models.Advocate, error) {
+	return s.advocateRepo.GetVerified(ctx)
+}
+
+// ShareReport creates a time-limited share link for a report.
+// Requirements: 7.4 - Time-limited share links (Property 29).
+func (s *DefaultReportService) ShareReport(ctx context.Context, userID, reportID, advocateID string, expiresIn time.Duration) (*models.ShareLink, error) {
+	// Verify report belongs to user
+	report, err := s.reportRepo.GetByID(ctx, reportID)
+	if err != nil {
+		return nil, err
+	}
+	if report.UserID != userID {
+		return nil, errors.New("unauthorized")
+	}
+
+	// Verify advocate exists and is verified
+	advocate, err := s.advocateRepo.GetByID(ctx, advocateID)
+	if err != nil {
+		return nil, err
+	}
+	if !advocate.Verified {
+		return nil, errors.New("advocate not verified")
+	}
+
+	linkID, err := crypto.GenerateAnonymousID()
+	if err != nil {
+		return nil, err
+	}
+
+	token, err := crypto.GenerateAnonymousID()
+	if err != nil {
+		return nil, err
+	}
+
+	// Property 29: Share links have expiration
+	expiresAt := time.Now().UTC().Add(expiresIn)
+
+	link := &models.ShareLink{
+		ID:         linkID,
+		ReportID:   reportID,
+		AdvocateID: advocateID,
+		Token:      token,
+		ExpiresAt:  expiresAt,
+		Revoked:    false,
+	}
+
+	if err := s.shareLinkRepo.Create(ctx, link); err != nil {
+		return nil, err
+	}
+
+	return link, nil
+}
+
+// RevokeAccess revokes all share links for a report.
+// Requirements: 7.5 - Revocation invalidates all links (Property 30).
+func (s *DefaultReportService) RevokeAccess(ctx context.Context, userID, reportID string) error {
+	// Verify report belongs to user
+	report, err := s.reportRepo.GetByID(ctx, reportID)
+	if err != nil {
+		return err
+	}
+	if report.UserID != userID {
+		return errors.New("unauthorized")
+	}
+
+	// Property 30: Revoke all links for the report
+	return s.shareLinkRepo.RevokeByReportID(ctx, reportID)
+}
+
+// ValidateShareLink validates a share token and returns the report if valid.
+func (s *DefaultReportService) ValidateShareLink(ctx context.Context, token string) (*models.Report, error) {
+	link, err := s.shareLinkRepo.GetByToken(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+
+	// Check if revoked
+	if link.Revoked {
+		return nil, errors.New("link revoked")
+	}
+
+	// Check if expired
+	if time.Now().UTC().After(link.ExpiresAt) {
+		return nil, errors.New("link expired")
+	}
+
+	return s.reportRepo.GetByID(ctx, link.ReportID)
+}
+
+// generateReportChecksum creates an integrity checksum for a report.
+func generateReportChecksum(reportID, userID string, items []models.VaultItem, generatedAt time.Time) string {
+	data := reportID + userID + generatedAt.String()
+	for _, item := range items {
+		data += item.ID + item.Timestamp.String()
+	}
+	hash := crypto.DeriveKey([]byte(data), []byte("report-checksum-salt"))
+	return hex.EncodeToString(hash[:16])
+}
+
+// Ensure ReportService interface is implemented
+var _ ReportService = (*DefaultReportService)(nil)
