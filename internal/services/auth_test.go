@@ -85,7 +85,6 @@ func TestRegistrationRoundTrip(t *testing.T) {
 	properties.TestingRun(t)
 }
 
-
 // **Feature: companion-api, Property 2: Expired tokens are rejected**
 // *For any* session token that has passed its expiration time, authentication
 // attempts using that token should be rejected.

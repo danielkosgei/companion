@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"io"
+	"time"
 
 	"golang.org/x/crypto/argon2"
 )
@@ -40,7 +41,7 @@ func GenerateSalt() ([]byte, error) {
 
 // DeriveKey derives a 256-bit encryption key from a password and user-specific salt
 // using Argon2id, which is resistant to both GPU and side-channel attacks.
-func DeriveKey(password []byte, salt []byte) []byte {
+func DeriveKey(password, salt []byte) []byte {
 	return argon2.IDKey(password, salt, Argon2Time, Argon2Memory, Argon2Threads, Argon2KeyLen)
 }
 
@@ -48,7 +49,10 @@ func DeriveKey(password []byte, salt []byte) []byte {
 // This ensures each user has a unique encryption key even with the same master key.
 func DeriveKeyFromUserID(masterKey []byte, userID string, salt []byte) []byte {
 	// Combine master key with user ID for additional uniqueness
-	combined := append(masterKey, []byte(userID)...)
+	// Create new slice to avoid modifying the original masterKey
+	combined := make([]byte, len(masterKey), len(masterKey)+len(userID))
+	copy(combined, masterKey)
+	combined = append(combined, []byte(userID)...)
 	return DeriveKey(combined, salt)
 }
 
@@ -113,7 +117,7 @@ func Decrypt(ciphertext, key []byte) ([]byte, error) {
 
 // HashForAnonymization creates a one-way hash suitable for anonymizing data.
 // Uses SHA-256 which is fast and suitable for non-password hashing.
-func HashForAnonymization(data []byte, salt []byte) []byte {
+func HashForAnonymization(data, salt []byte) []byte {
 	h := sha256.New()
 	h.Write(salt)
 	h.Write(data)
@@ -157,9 +161,21 @@ func GenerateDisplayName() string {
 	}
 
 	// Generate random indices
-	adjIdx, _ := GenerateRandomBytes(1)
-	nounIdx, _ := GenerateRandomBytes(1)
-	numBytes, _ := GenerateRandomBytes(2)
+	// Note: GenerateRandomBytes errors are extremely rare (crypto/rand failure)
+	// If it fails, we use a deterministic fallback based on current time
+	adjIdx, err := GenerateRandomBytes(1)
+	if err != nil {
+		// Fallback: use time-based pseudo-random
+		adjIdx = []byte{byte(time.Now().UnixNano() % 256)}
+	}
+	nounIdx, err := GenerateRandomBytes(1)
+	if err != nil {
+		nounIdx = []byte{byte(time.Now().UnixNano() / 1000 % 256)}
+	}
+	numBytes, err := GenerateRandomBytes(2)
+	if err != nil {
+		numBytes = []byte{byte(time.Now().UnixNano() % 256), byte(time.Now().UnixNano() / 1000 % 256)}
+	}
 
 	adj := adjectives[int(adjIdx[0])%len(adjectives)]
 	noun := nouns[int(nounIdx[0])%len(nouns)]

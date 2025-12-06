@@ -43,14 +43,14 @@ type AuthService interface {
 
 // DefaultAuthService implements AuthService.
 type DefaultAuthService struct {
-	userRepo      repositories.UserRepository
-	sessionRepo   repositories.SessionRepository
-	storyRepo     repositories.StoryRepository
-	vaultRepo     repositories.VaultRepository
-	wellnessRepo  repositories.WellnessRepository
-	reportRepo    repositories.ReportRepository
-	groupRepo     repositories.GroupRepository
-	chatRepo      repositories.ChatRepository
+	userRepo     repositories.UserRepository
+	sessionRepo  repositories.SessionRepository
+	storyRepo    repositories.StoryRepository
+	vaultRepo    repositories.VaultRepository
+	wellnessRepo repositories.WellnessRepository
+	reportRepo   repositories.ReportRepository
+	groupRepo    repositories.GroupRepository
+	chatRepo     repositories.ChatRepository
 }
 
 // NewAuthService creates a new DefaultAuthService.
@@ -227,7 +227,7 @@ func (s *DefaultAuthService) Logout(ctx context.Context, sessionID string) error
 // Requirements: 1.3 - Permanently removes all associated data.
 func (s *DefaultAuthService) DeleteAccount(ctx context.Context, userID string) error {
 	// 1. Delete dependent data first to avoid orphans (though deletion logic handles mostly)
-	
+
 	// Stories and Comments
 	if err := s.storyRepo.DeleteAllByUserID(ctx, userID); err != nil {
 		return fmt.Errorf("failed to delete stories: %w", err)
@@ -291,9 +291,9 @@ func (s *DefaultAuthService) ExportData(ctx context.Context, userID string) (*dt
 	export.Stories = stories
 
 	// Comments (Author) - Need a method to get all comments by user, for now relying on what we can get via stories or adding a repo method.
-	// Current repositories don't have GetCommentsByUserID. 
+	// Current repositories don't have GetCommentsByUserID.
 	// For MVP, we'll skip comments on *other* stories unless we add that method.
-	// Or we iterate stories and get comments? No, that's inefficient. 
+	// Or we iterate stories and get comments? No, that's inefficient.
 	// Let's assume for this prompt we export what we can easily access.
 
 	// Vault Items
@@ -459,7 +459,7 @@ func (s *DefaultStoryService) Create(ctx context.Context, userID string, req dto
 		AnonymousAuthor: anonymousAuthor,
 		Content:         req.Content,
 		Visibility:      req.Visibility,
-		Status:          status, 
+		Status:          status,
 		GroupIDs:        req.GroupIDs,
 		CreatedAt:       now,
 		UpdatedAt:       now,
@@ -878,7 +878,10 @@ func (s *DefaultSupportService) JoinGroup(ctx context.Context, userID, groupID s
 	}
 
 	// Check if already a member
-	isMember, _ := s.groupRepo.IsMember(ctx, groupID, userID)
+	isMember, err := s.groupRepo.IsMember(ctx, groupID, userID)
+	if err != nil {
+		return nil, err
+	}
 	if isMember {
 		return s.groupRepo.GetMembership(ctx, groupID, userID)
 	}
@@ -932,12 +935,12 @@ func (s *DefaultSupportService) SendMessage(ctx context.Context, userID, groupID
 	// The content should already be encrypted client-side
 	// We store it as-is (encrypted)
 	message := &models.ChatMessage{
-		ID:               messageID,
-		GroupID:          groupID,
-		SenderID:         userID,
+		ID:                messageID,
+		GroupID:           groupID,
+		SenderID:          userID,
 		SenderDisplayName: membership.DisplayName, // Use anonymous display name
-		EncryptedContent: req.EncryptedContent,
-		CreatedAt:        now,
+		EncryptedContent:  req.EncryptedContent,
+		CreatedAt:         now,
 	}
 
 	if err := s.chatRepo.CreateMessage(ctx, message); err != nil {
@@ -964,7 +967,11 @@ func (s *DefaultSupportService) GetMessages(ctx context.Context, userID, groupID
 	// Property 21: Filter out messages from blocked users
 	var filtered []models.ChatMessage
 	for _, msg := range messages {
-		isBlocked, _ := s.chatRepo.IsBlocked(ctx, userID, msg.SenderID)
+		isBlocked, err := s.chatRepo.IsBlocked(ctx, userID, msg.SenderID)
+		if err != nil {
+			// If we can't check block status, err on the side of caution and exclude the message
+			continue
+		}
 		if !isBlocked {
 			filtered = append(filtered, msg)
 		}
@@ -1345,7 +1352,7 @@ func (s *DefaultWellnessService) GetMoodHistory(ctx context.Context, userID stri
 
 // ActivatePanicMode activates panic mode, returning crisis resources and grounding exercises.
 // Requirements: 8.5 - Crisis resources + quick grounding.
-func (s *DefaultWellnessService) ActivatePanicMode(ctx context.Context, location *models.Location) (*models.PanicResponse, error) {
+func (s *DefaultWellnessService) ActivatePanicMode(ctx context.Context, _ *models.Location) (*models.PanicResponse, error) {
 	// Get emergency resources
 	emergencyResources, err := s.resourceRepo.GetEmergency(ctx)
 	if err != nil {
@@ -1396,13 +1403,13 @@ func NewModerationService(storyRepo repositories.StoryRepository) *DefaultModera
 
 // ScanContent analyzes content for potential issues.
 // Requirements: 9.1 - Automated scanning for PII and threats.
-func (s *DefaultModerationService) ScanContent(ctx context.Context, content string) (models.ModerationStatus, error) {
+func (s *DefaultModerationService) ScanContent(_ context.Context, content string) (models.ModerationStatus, error) {
 	lowerContent := strings.ToLower(content)
 
 	// Priority threats (Requirements 9.5)
-	if strings.Contains(lowerContent, "kill") || 
-	   strings.Contains(lowerContent, "suicide") || 
-	   strings.Contains(lowerContent, "hurt myself") {
+	if strings.Contains(lowerContent, "kill") ||
+		strings.Contains(lowerContent, "suicide") ||
+		strings.Contains(lowerContent, "hurt myself") {
 		return models.StatusPriority, nil
 	}
 
@@ -1419,7 +1426,7 @@ func (s *DefaultModerationService) ScanContent(ctx context.Context, content stri
 }
 
 // QueueForReview is a placeholder for external queue integration, currently handled via DB status.
-func (s *DefaultModerationService) QueueForReview(ctx context.Context, itemID string, contentType string, status models.ModerationStatus) error {
+func (s *DefaultModerationService) QueueForReview(_ context.Context, itemID string, contentType string, status models.ModerationStatus) error {
 	// In a real system, this might publish to a message queue.
 	// For now, the status on the entity itself serves as the queue marker.
 	return nil
@@ -1440,7 +1447,7 @@ func (s *DefaultModerationService) GetQueue(ctx context.Context, pagination repo
 	// Fetch remaining from Pending
 	remaining := pagination.PageSize - len(priorityItems)
 	pendingPagination := repositories.Pagination{Page: 1, PageSize: remaining}
-	
+
 	pendingItems, err := s.storyRepo.ListByStatus(ctx, models.StatusPending, pendingPagination)
 	if err != nil {
 		return nil, err
@@ -1463,7 +1470,7 @@ func (s *DefaultModerationService) Approve(ctx context.Context, id string) error
 
 // Reject updates content status to Rejected.
 // Requirements: 9.4 - Rejection updates status.
-func (s *DefaultModerationService) Reject(ctx context.Context, id string, reason string) error {
+func (s *DefaultModerationService) Reject(ctx context.Context, id, _ string) error {
 	story, err := s.storyRepo.GetByID(ctx, id)
 	if err != nil {
 		return err

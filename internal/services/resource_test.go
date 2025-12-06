@@ -64,25 +64,25 @@ func TestLocationResourcesOrderedByProximity(t *testing.T) {
 
 	// Create resources at different distances
 	resourceRepo.Create(ctx, &models.Resource{
-		ID:          "far",
-		Name:        "Far Resource",
-		Category:    "medical",
-		Location:    &models.Location{Latitude: 5.0, Longitude: 5.0}, // ~700km
-		Active:      true,
+		ID:       "far",
+		Name:     "Far Resource",
+		Category: "medical",
+		Location: &models.Location{Latitude: 5.0, Longitude: 5.0}, // ~700km
+		Active:   true,
 	})
 	resourceRepo.Create(ctx, &models.Resource{
-		ID:          "near",
-		Name:        "Near Resource",
-		Category:    "medical",
-		Location:    &models.Location{Latitude: 0.1, Longitude: 0.1}, // ~14km
-		Active:      true,
+		ID:       "near",
+		Name:     "Near Resource",
+		Category: "medical",
+		Location: &models.Location{Latitude: 0.1, Longitude: 0.1}, // ~14km
+		Active:   true,
 	})
 	resourceRepo.Create(ctx, &models.Resource{
-		ID:          "medium",
-		Name:        "Medium Resource",
-		Category:    "medical",
-		Location:    &models.Location{Latitude: 1.0, Longitude: 1.0}, // ~157km
-		Active:      true,
+		ID:       "medium",
+		Name:     "Medium Resource",
+		Category: "medical",
+		Location: &models.Location{Latitude: 1.0, Longitude: 1.0}, // ~157km
+		Active:   true,
 	})
 
 	// Get resources by location with large radius

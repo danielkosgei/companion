@@ -44,9 +44,9 @@ func TestEncryptionRoundTrip(t *testing.T) {
 			// Verify round-trip: decrypted should equal original plaintext
 			return bytes.Equal(plaintext, decrypted)
 		},
-		gen.SliceOf(gen.UInt8()),                        // plaintext: any byte slice
-		gen.SliceOfN(16, gen.UInt8()),                   // password: 16 bytes minimum
-		gen.SliceOfN(SaltLength, gen.UInt8()),           // salt: exactly SaltLength bytes
+		gen.SliceOf(gen.UInt8()),              // plaintext: any byte slice
+		gen.SliceOfN(16, gen.UInt8()),         // password: 16 bytes minimum
+		gen.SliceOfN(SaltLength, gen.UInt8()), // salt: exactly SaltLength bytes
 	))
 
 	properties.TestingRun(t)
@@ -88,7 +88,6 @@ func TestEncryptionNonceUniqueness(t *testing.T) {
 		t.Error("encrypting same plaintext twice should produce different ciphertexts")
 	}
 }
-
 
 // **Feature: companion-api, Property 40: User salts are unique**
 // *For any* two different users, their encryption key salts should be different.

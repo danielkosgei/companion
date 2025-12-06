@@ -27,7 +27,7 @@ func TestFlaggedContentNotPubliclyVisible(t *testing.T) {
 		func(content string) bool {
 			// Ensure content triggers flag (e.g. email)
 			if !strings.Contains(content, "@") {
-				content = content + " abuse@example.com"
+				content += " abuse@example.com"
 			}
 
 			storyRepo := repositories.NewInMemoryStoryRepository()
@@ -173,7 +173,7 @@ func TestRejectionUpdatesStatus(t *testing.T) {
 func TestAutomatedScanningTrigger(t *testing.T) {
 	storyRepo := repositories.NewInMemoryStoryRepository()
 	moderationService := NewModerationService(storyRepo)
-	
+
 	ctx := context.Background()
 
 	// Threat

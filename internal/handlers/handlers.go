@@ -48,7 +48,6 @@ type AuthResponse struct {
 	ExpiresAt    string `json:"expires_at"`
 }
 
-
 // Register handles user registration.
 // POST /api/v1/auth/register
 // Requirements: 1.1 - Creates account using only anonymous identifier and encrypted credentials.
@@ -285,7 +284,7 @@ func (h *StoryHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(story)
+	_ = json.NewEncoder(w).Encode(story)
 }
 
 // Get handles retrieving a single story.
@@ -315,7 +314,7 @@ func (h *StoryHandler) Get(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(story)
+	_ = json.NewEncoder(w).Encode(story)
 }
 
 // List handles listing stories.
@@ -339,7 +338,7 @@ func (h *StoryHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"stories": stories,
 		"page":    page,
 		"size":    len(stories),
@@ -381,7 +380,7 @@ func (h *StoryHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(story)
+	_ = json.NewEncoder(w).Encode(story)
 }
 
 // Delete handles story deletion.
@@ -456,7 +455,7 @@ func (h *StoryHandler) AddComment(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(comment)
+	_ = json.NewEncoder(w).Encode(comment)
 }
 
 // VaultHandler handles vault-related HTTP requests.
@@ -504,7 +503,7 @@ func (h *VaultHandler) CreateItem(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(item)
+	_ = json.NewEncoder(w).Encode(item)
 }
 
 // GetItem handles retrieving a single vault item.
@@ -533,7 +532,7 @@ func (h *VaultHandler) GetItem(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(item)
+	_ = json.NewEncoder(w).Encode(item)
 }
 
 // ListItems handles listing vault items.
@@ -562,7 +561,7 @@ func (h *VaultHandler) ListItems(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"items": items,
 		"page":  page,
 		"size":  len(items),
@@ -632,7 +631,7 @@ func (h *VaultHandler) UploadFile(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(item)
+	_ = json.NewEncoder(w).Encode(item)
 }
 
 // Export handles vault export.
@@ -652,7 +651,7 @@ func (h *VaultHandler) Export(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(export)
+	_ = json.NewEncoder(w).Encode(export)
 }
 
 // PatternHandler handles pattern recognition HTTP requests.
@@ -695,7 +694,7 @@ func (h *PatternHandler) GetLocationPatterns(w http.ResponseWriter, r *http.Requ
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(patterns)
+	_ = json.NewEncoder(w).Encode(patterns)
 }
 
 // GetTrends handles retrieving trend data.
@@ -713,7 +712,7 @@ func (h *PatternHandler) GetTrends(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"trends": trends,
 	})
 }
@@ -746,7 +745,7 @@ func (h *PatternHandler) ContributeData(w http.ResponseWriter, r *http.Request) 
 	}
 
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"message": "Data contributed successfully",
 	})
 }
@@ -781,7 +780,7 @@ func (h *SupportHandler) ListGroups(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"groups": groups,
 		"page":   page,
 		"size":   len(groups),
@@ -815,7 +814,7 @@ func (h *SupportHandler) JoinGroup(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(membership)
+	_ = json.NewEncoder(w).Encode(membership)
 }
 
 // LeaveGroup handles leaving a support group.
@@ -890,7 +889,7 @@ func (h *SupportHandler) SendMessage(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(message)
+	_ = json.NewEncoder(w).Encode(message)
 }
 
 // GetMessages handles retrieving messages from a group.
@@ -924,7 +923,7 @@ func (h *SupportHandler) GetMessages(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"messages": messages,
 		"size":     len(messages),
 	})
@@ -992,7 +991,7 @@ func (h *ResourceHandler) GetResources(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"resources": resources,
 		"size":      len(resources),
 	})
@@ -1009,7 +1008,7 @@ func (h *ResourceHandler) GetEmergencyResources(w http.ResponseWriter, r *http.R
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"resources": resources,
 		"size":      len(resources),
 	})
@@ -1045,7 +1044,7 @@ func (h *ResourceHandler) GetByLocation(w http.ResponseWriter, r *http.Request) 
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"resources": resources,
 		"size":      len(resources),
 	})
@@ -1071,7 +1070,7 @@ func (h *ResourceHandler) GetByCategory(w http.ResponseWriter, r *http.Request) 
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"resources": resources,
 		"category":  category,
 		"size":      len(resources),
@@ -1123,7 +1122,7 @@ func (h *ReportHandler) Generate(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(report)
+	_ = json.NewEncoder(w).Encode(report)
 }
 
 // GetAdvocates handles listing verified advocates.
@@ -1137,7 +1136,7 @@ func (h *ReportHandler) GetAdvocates(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"advocates": advocates,
 		"size":      len(advocates),
 	})
@@ -1185,7 +1184,7 @@ func (h *ReportHandler) ShareReport(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(link)
+	_ = json.NewEncoder(w).Encode(link)
 }
 
 // RevokeAccess handles revoking all share links for a report.
@@ -1237,7 +1236,7 @@ func (h *WellnessHandler) GetGroundingExercises(w http.ResponseWriter, r *http.R
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"exercises": exercises,
 		"size":      len(exercises),
 	})
@@ -1270,7 +1269,7 @@ func (h *WellnessHandler) CreateJournalEntry(w http.ResponseWriter, r *http.Requ
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(entry)
+	_ = json.NewEncoder(w).Encode(entry)
 }
 
 // GetJournalEntries handles retrieving journal entries.
@@ -1290,7 +1289,7 @@ func (h *WellnessHandler) GetJournalEntries(w http.ResponseWriter, r *http.Reque
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"entries": entries,
 		"size":    len(entries),
 	})
@@ -1323,7 +1322,7 @@ func (h *WellnessHandler) RecordMood(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(record)
+	_ = json.NewEncoder(w).Encode(record)
 }
 
 // GetMoodHistory handles retrieving mood history.
@@ -1343,7 +1342,7 @@ func (h *WellnessHandler) GetMoodHistory(w http.ResponseWriter, r *http.Request)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"history": records,
 		"size":    len(records),
 	})
@@ -1406,7 +1405,7 @@ func (h *ModerationHandler) ScanContent(w http.ResponseWriter, r *http.Request) 
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"status": status,
 	})
 }
@@ -1426,7 +1425,7 @@ func (h *ModerationHandler) GetQueue(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"items": queue,
 		"size":  len(queue),
 	})

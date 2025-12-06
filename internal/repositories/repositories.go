@@ -49,7 +49,6 @@ func NewPostgresUserRepository(db *pgxpool.Pool) *PostgresUserRepository {
 	return &PostgresUserRepository{db: db}
 }
 
-
 // Create inserts a new user into the database.
 func (r *PostgresUserRepository) Create(ctx context.Context, user *models.User) error {
 	query := `
@@ -265,13 +264,13 @@ func NewInMemoryUserRepository() *InMemoryUserRepository {
 }
 
 // Create adds a user to the in-memory store.
-func (r *InMemoryUserRepository) Create(ctx context.Context, user *models.User) error {
+func (r *InMemoryUserRepository) Create(_ context.Context, user *models.User) error {
 	r.users[user.ID] = user
 	return nil
 }
 
 // GetByID retrieves a user by ID from the in-memory store.
-func (r *InMemoryUserRepository) GetByID(ctx context.Context, id string) (*models.User, error) {
+func (r *InMemoryUserRepository) GetByID(_ context.Context, id string) (*models.User, error) {
 	user, ok := r.users[id]
 	if !ok {
 		return nil, ErrUserNotFound
@@ -280,7 +279,7 @@ func (r *InMemoryUserRepository) GetByID(ctx context.Context, id string) (*model
 }
 
 // GetByAnonymousID retrieves a user by anonymous ID from the in-memory store.
-func (r *InMemoryUserRepository) GetByAnonymousID(ctx context.Context, anonID string) (*models.User, error) {
+func (r *InMemoryUserRepository) GetByAnonymousID(_ context.Context, anonID string) (*models.User, error) {
 	for _, user := range r.users {
 		if user.AnonymousID == anonID {
 			return user, nil
@@ -290,7 +289,7 @@ func (r *InMemoryUserRepository) GetByAnonymousID(ctx context.Context, anonID st
 }
 
 // Delete removes a user from the in-memory store.
-func (r *InMemoryUserRepository) Delete(ctx context.Context, id string) error {
+func (r *InMemoryUserRepository) Delete(_ context.Context, id string) error {
 	if _, ok := r.users[id]; !ok {
 		return ErrUserNotFound
 	}
@@ -299,7 +298,7 @@ func (r *InMemoryUserRepository) Delete(ctx context.Context, id string) error {
 }
 
 // UpdateLastLogin updates the last login time in the in-memory store.
-func (r *InMemoryUserRepository) UpdateLastLogin(ctx context.Context, id string) error {
+func (r *InMemoryUserRepository) UpdateLastLogin(_ context.Context, id string) error {
 	user, ok := r.users[id]
 	if !ok {
 		return ErrUserNotFound
@@ -309,7 +308,7 @@ func (r *InMemoryUserRepository) UpdateLastLogin(ctx context.Context, id string)
 }
 
 // UpdateFailedAttempts updates failed attempts in the in-memory store.
-func (r *InMemoryUserRepository) UpdateFailedAttempts(ctx context.Context, id string, attempts int, lockedUntil *time.Time) error {
+func (r *InMemoryUserRepository) UpdateFailedAttempts(_ context.Context, id string, attempts int, lockedUntil *time.Time) error {
 	user, ok := r.users[id]
 	if !ok {
 		return ErrUserNotFound
@@ -598,7 +597,6 @@ func (r *PostgresStoryRepository) Update(ctx context.Context, story *models.Stor
 	return nil
 }
 
-
 // ListByStatus retrieves stories by their moderation status.
 func (r *PostgresStoryRepository) ListByStatus(ctx context.Context, status models.ModerationStatus, pagination Pagination) ([]models.Story, error) {
 	// Simple implementation or placeholder - assuming standard columns
@@ -723,7 +721,7 @@ func (r *PostgresStoryRepository) DeleteAllByUserID(ctx context.Context, userID 
 	// 2. Delete stories by the user (and presumably their comments via CASCADE if configured, or manually)
 	// Assuming DB constraints handle FKs or we need manual cleanup.
 	// For now, let's assume we delete stories and rely on DB/Application logic.
-	
+
 	// We'll manual delete comments on these stories first just in case
 	// But getting all story IDs first is expensive. Let's trust a simple DELETE for now or standard flow.
 	// Simplest for this prompt:

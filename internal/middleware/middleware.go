@@ -36,7 +36,7 @@ func (m *AuthMiddleware) Authenticate(next http.Handler) http.Handler {
 
 		// Expect "Bearer <token>" format
 		parts := strings.SplitN(authHeader, " ", 2)
-		if len(parts) != 2 || strings.ToLower(parts[0]) != "bearer" {
+		if len(parts) != 2 || !strings.EqualFold(parts[0], "bearer") {
 			apierrors.WriteError(w, apierrors.ErrAuthTokenExpired)
 			return
 		}
@@ -70,7 +70,6 @@ func (m *AuthMiddleware) Authenticate(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
-
 
 // RateLimiter implements rate limiting for API endpoints.
 // Requirements: 1.4 - Implements progressive delay for failed attempts.

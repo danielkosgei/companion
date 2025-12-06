@@ -51,7 +51,7 @@ func TestAccountDeletionRemovesAllData(t *testing.T) {
 			// 2. Create Dummy Data across all domains
 			// Story
 			story := &models.Story{
-				ID: "story1", AuthorID: user.ID, Content: "content", 
+				ID: "story1", AuthorID: user.ID, Content: "content",
 				Visibility: models.VisibilityPublic, Status: models.StatusApproved, CreatedAt: time.Now(),
 			}
 			storyRepo.Create(ctx, story)
@@ -99,7 +99,6 @@ func TestAccountDeletionRemovesAllData(t *testing.T) {
 			}
 			chatRepo.CreateMessage(ctx, msg)
 
-
 			// 3. Delete Account
 			err = authService.DeleteAccount(ctx, user.ID)
 			if err != nil {
@@ -114,25 +113,37 @@ func TestAccountDeletionRemovesAllData(t *testing.T) {
 			// 5. Verify ALL data is gone
 			// Stories
 			stories, _ := storyRepo.ListByUserID(ctx, user.ID, repositories.Pagination{Page: 1, PageSize: 10})
-			if len(stories) > 0 { return false }
+			if len(stories) > 0 {
+				return false
+			}
 
 			// Vault
 			items, _ := vaultRepo.ListByUserID(ctx, user.ID, repositories.Pagination{Page: 1, PageSize: 10})
-			if len(items) > 0 { return false }
+			if len(items) > 0 {
+				return false
+			}
 
 			// Wellness
 			entries, _ := wellnessRepo.GetJournalEntries(ctx, user.ID)
-			if len(entries) > 0 { return false }
+			if len(entries) > 0 {
+				return false
+			}
 			moods, _ := wellnessRepo.GetMoodHistory(ctx, user.ID, 100)
-			if len(moods) > 0 { return false }
+			if len(moods) > 0 {
+				return false
+			}
 
 			// Reports
 			userReports, _ := reportRepo.GetByUserID(ctx, user.ID)
-			if len(userReports) > 0 { return false }
+			if len(userReports) > 0 {
+				return false
+			}
 
 			// Group Membership
 			isMember, _ := groupRepo.IsMember(ctx, "group1", user.ID)
-			if isMember { return false }
+			if isMember {
+				return false
+			}
 
 			// Chat Messages - No easy "GetBySender" in interface, but our InMemory implementation has DeleteAllMessagesByUserID which we trust.
 			// Ideally we verify directly. InMemoryChatRepo doesn't expose list by user.
@@ -142,7 +153,9 @@ func TestAccountDeletionRemovesAllData(t *testing.T) {
 			// Actually, let's just check via repo internals if possible (can't in black box test) or check via Group Messages.
 			groupMsgs, _ := chatRepo.GetMessages(ctx, "group1", repositories.Pagination{Page: 1, PageSize: 100})
 			for _, m := range groupMsgs {
-				if m.SenderID == user.ID { return false }
+				if m.SenderID == user.ID {
+					return false
+				}
 			}
 
 			return true
@@ -165,7 +178,7 @@ func TestDataExportCompleteness(t *testing.T) {
 	properties.Property("data export includes all user data", prop.ForAll(
 		func(anonID string) bool {
 			ctx := context.Background()
-			
+
 			// Setup (Similar to above)
 			userRepo := repositories.NewInMemoryUserRepository()
 			sessionRepo := repositories.NewInMemorySessionRepository()
@@ -184,7 +197,7 @@ func TestDataExportCompleteness(t *testing.T) {
 			if err != nil {
 				return false
 			}
-			
+
 			// Story
 			storyRepo.Create(ctx, &models.Story{ID: "s1", AuthorID: user.ID, Content: "c", Visibility: models.VisibilityPublic, Status: models.StatusApproved, CreatedAt: time.Now()})
 			// Vault
@@ -202,17 +215,35 @@ func TestDataExportCompleteness(t *testing.T) {
 
 			// Execute Export
 			export, err := authService.ExportData(ctx, user.ID)
-			if err != nil { return false }
+			if err != nil {
+				return false
+			}
 
 			// Verify completeness
-			if export.User.ID != user.ID { return false }
-			if len(export.Stories) != 1 { return false }
-			if len(export.VaultItems) != 1 { return false }
-			if len(export.JournalEntries) != 1 { return false }
-			if len(export.MoodHistory) != 1 { return false }
-			if len(export.Reports) != 1 { return false }
-			if len(export.SupportGroups) != 1 { return false }
-			if len(export.ChatMessages) != 1 { return false }
+			if export.User.ID != user.ID {
+				return false
+			}
+			if len(export.Stories) != 1 {
+				return false
+			}
+			if len(export.VaultItems) != 1 {
+				return false
+			}
+			if len(export.JournalEntries) != 1 {
+				return false
+			}
+			if len(export.MoodHistory) != 1 {
+				return false
+			}
+			if len(export.Reports) != 1 {
+				return false
+			}
+			if len(export.SupportGroups) != 1 {
+				return false
+			}
+			if len(export.ChatMessages) != 1 {
+				return false
+			}
 
 			return true
 		},
@@ -249,21 +280,23 @@ func TestSensitiveDataNotStoredAsPlaintext(t *testing.T) {
 			if err != nil {
 				return false
 			}
-			
+
 			// Create encrypted data with KNOWN content (simulated as encrypted bytes)
 			originalContent := []byte("this-is-secret")
 			vaultRepo.CreateItem(ctx, &models.VaultItem{ID: "v1", UserID: user.ID, Type: models.VaultItemImage, EncryptedContent: originalContent, Timestamp: time.Now()})
-			
+
 			// Export
 			export, err := authService.ExportData(ctx, user.ID)
-			if err != nil { return false }
+			if err != nil {
+				return false
+			}
 
-			// Verify the export contains the RAW bytes (which are encrypted in DB), 
+			// Verify the export contains the RAW bytes (which are encrypted in DB),
 			// checking that the service didn't attempt to decrypt or modify them improperly.
 			// In a real crypto test, we'd verify it's NOT the plaintext "this-is-secret" if we were simulating the encryption layer too.
 			// But here we verify it matches what we put in (which IS the encrypted form).
 			// The key property is: The export struct (DTO) has `EncryptedContent` fields, not `Content` (for Vault/Journal).
-			
+
 			// For Vault
 			if len(export.VaultItems) == 0 {
 				return false
@@ -271,7 +304,7 @@ func TestSensitiveDataNotStoredAsPlaintext(t *testing.T) {
 			if string(export.VaultItems[0].EncryptedContent) != string(originalContent) {
 				return false
 			}
-			
+
 			return true
 		},
 		gen.AlphaString().SuchThat(func(s string) bool { return len(s) > 0 }),

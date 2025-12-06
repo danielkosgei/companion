@@ -131,7 +131,6 @@ type PatternData struct {
 	IsSuppressed   bool           `json:"is_suppressed"`
 }
 
-
 // SupportGroup represents a collection of survivors who can communicate privately.
 type SupportGroup struct {
 	ID          string    `json:"id"`

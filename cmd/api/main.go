@@ -78,8 +78,8 @@ func main() {
 
 	// Initialize middleware
 	authMiddleware := appmw.NewAuthMiddleware(authService)
-	rateLimiter := appmw.NewRateLimiter(100, time.Minute)        // 100 requests per minute for general endpoints
-	authRateLimiter := appmw.NewAuthRateLimiter()                 // Stricter limits for auth endpoints
+	rateLimiter := appmw.NewRateLimiter(100, time.Minute) // 100 requests per minute for general endpoints
+	authRateLimiter := appmw.NewAuthRateLimiter()         // Stricter limits for auth endpoints
 	logger := appmw.NewAnonymousLogger()
 
 	// Setup router
@@ -93,7 +93,7 @@ func main() {
 	r.Use(rateLimiter.RateLimit)
 
 	// Health check endpoint
-	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
+	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("OK")) // Ignore write errors for health check
 	})
@@ -215,6 +215,8 @@ func main() {
 	defer cancel()
 
 	if err := srv.Shutdown(ctx); err != nil {
+		// Server shutdown failed - log and exit
+		// Note: defer cancel() won't run, but that's acceptable for fatal errors
 		log.Fatalf("Server forced to shutdown: %v", err)
 	}
 

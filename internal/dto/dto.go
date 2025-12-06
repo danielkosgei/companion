@@ -45,7 +45,6 @@ type FileUpload struct {
 	EncryptedMetadata []byte `json:"encrypted_metadata"`
 }
 
-
 // CreateMessageRequest represents a request to send a peer chat message.
 type CreateMessageRequest struct {
 	ConversationID   string `json:"conversation_id"`
@@ -125,6 +124,7 @@ type JoinGroupRequest struct {
 type SendMessageRequest struct {
 	EncryptedContent []byte `json:"encrypted_content"`
 }
+
 // CreateJournalEntryRequest represents a request to create a journal entry.
 type CreateJournalEntryRequest struct {
 	EncryptedContent []byte `json:"encrypted_content"`
@@ -135,6 +135,7 @@ type RecordMoodRequest struct {
 	Mood  int    `json:"mood"`
 	Notes string `json:"notes,omitempty"`
 }
+
 // ModerationActionRequest represents a request to approve or reject content.
 type ModerationActionRequest struct {
 	Reason string `json:"reason,omitempty"`
@@ -153,13 +154,13 @@ type ModerationQueueResponse struct {
 
 // UserDataExport represents an export of all user data.
 type UserDataExport struct {
-	User           models.User               `json:"user"`
-	Stories        []models.Story            `json:"stories"`
-	Comments       []models.Comment          `json:"comments"`
-	VaultItems     []models.VaultItem        `json:"vault_items"`
-	JournalEntries []models.JournalEntry     `json:"journal_entries"`
-	MoodHistory    []models.MoodRecord       `json:"mood_history"`
-	Reports        []models.Report           `json:"reports"`
-	SupportGroups  []models.SupportGroup     `json:"support_groups"`
-	ChatMessages   []models.ChatMessage      `json:"chat_messages"`
+	User           models.User           `json:"user"`
+	Stories        []models.Story        `json:"stories"`
+	Comments       []models.Comment      `json:"comments"`
+	VaultItems     []models.VaultItem    `json:"vault_items"`
+	JournalEntries []models.JournalEntry `json:"journal_entries"`
+	MoodHistory    []models.MoodRecord   `json:"mood_history"`
+	Reports        []models.Report       `json:"reports"`
+	SupportGroups  []models.SupportGroup `json:"support_groups"`
+	ChatMessages   []models.ChatMessage  `json:"chat_messages"`
 }
