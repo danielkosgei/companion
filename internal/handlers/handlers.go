@@ -749,3 +749,330 @@ func (h *PatternHandler) ContributeData(w http.ResponseWriter, r *http.Request) 
 		"message": "Data contributed successfully",
 	})
 }
+
+// SupportHandler handles peer support HTTP requests.
+type SupportHandler struct {
+	supportService services.SupportService
+}
+
+// NewSupportHandler creates a new SupportHandler.
+func NewSupportHandler(supportService services.SupportService) *SupportHandler {
+	return &SupportHandler{supportService: supportService}
+}
+
+// ListGroups handles listing available support groups.
+// GET /api/v1/support/groups
+// Requirements: 5.1 - Lists available support groups.
+func (h *SupportHandler) ListGroups(w http.ResponseWriter, r *http.Request) {
+	// Parse pagination parameters
+	page := 1
+	pageSize := 20
+
+	pagination := repositories.Pagination{
+		Page:     page,
+		PageSize: pageSize,
+	}
+
+	groups, err := h.supportService.ListGroups(r.Context(), pagination)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"groups": groups,
+		"page":   page,
+		"size":   len(groups),
+	})
+}
+
+// JoinGroup handles joining a support group.
+// POST /api/v1/support/groups/{id}/join
+// Requirements: 5.1 - Assigns anonymous display name.
+func (h *SupportHandler) JoinGroup(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(UserIDKey).(string)
+	if !ok || userID == "" {
+		apierrors.WriteError(w, apierrors.ErrAuthTokenExpired)
+		return
+	}
+
+	groupID := r.PathValue("id")
+	if groupID == "" {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field":   "id",
+			"message": "group ID is required",
+		})
+		return
+	}
+
+	membership, err := h.supportService.JoinGroup(r.Context(), userID, groupID)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrNotFoundGroup)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(membership)
+}
+
+// LeaveGroup handles leaving a support group.
+// POST /api/v1/support/groups/{id}/leave
+// Requirements: 5.4 - Removes membership.
+func (h *SupportHandler) LeaveGroup(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(UserIDKey).(string)
+	if !ok || userID == "" {
+		apierrors.WriteError(w, apierrors.ErrAuthTokenExpired)
+		return
+	}
+
+	groupID := r.PathValue("id")
+	if groupID == "" {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field":   "id",
+			"message": "group ID is required",
+		})
+		return
+	}
+
+	err := h.supportService.LeaveGroup(r.Context(), userID, groupID)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrAuthzNotGroupMember)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// SendMessage handles sending a message to a group.
+// POST /api/v1/support/groups/{id}/messages
+// Requirements: 5.2 - Stores encrypted messages.
+func (h *SupportHandler) SendMessage(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(UserIDKey).(string)
+	if !ok || userID == "" {
+		apierrors.WriteError(w, apierrors.ErrAuthTokenExpired)
+		return
+	}
+
+	groupID := r.PathValue("id")
+	if groupID == "" {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field":   "id",
+			"message": "group ID is required",
+		})
+		return
+	}
+
+	var req dto.SendMessageRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field": "body",
+			"error": "invalid request body",
+		})
+		return
+	}
+
+	if len(req.EncryptedContent) == 0 {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field":   "encrypted_content",
+			"message": "encrypted content is required",
+		})
+		return
+	}
+
+	message, err := h.supportService.SendMessage(r.Context(), userID, groupID, req)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrAuthzNotGroupMember)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(message)
+}
+
+// GetMessages handles retrieving messages from a group.
+// GET /api/v1/support/groups/{id}/messages
+// Requirements: 5.5 - Filters messages from blocked users.
+func (h *SupportHandler) GetMessages(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(UserIDKey).(string)
+	if !ok || userID == "" {
+		apierrors.WriteError(w, apierrors.ErrAuthTokenExpired)
+		return
+	}
+
+	groupID := r.PathValue("id")
+	if groupID == "" {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field":   "id",
+			"message": "group ID is required",
+		})
+		return
+	}
+
+	pagination := repositories.Pagination{
+		Page:     1,
+		PageSize: 50,
+	}
+
+	messages, err := h.supportService.GetMessages(r.Context(), userID, groupID, pagination)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrAuthzNotGroupMember)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"messages": messages,
+		"size":     len(messages),
+	})
+}
+
+// BlockUser handles blocking another user.
+// POST /api/v1/support/block
+// Requirements: 5.5 - Prevents communication from blocked users.
+func (h *SupportHandler) BlockUser(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(UserIDKey).(string)
+	if !ok || userID == "" {
+		apierrors.WriteError(w, apierrors.ErrAuthTokenExpired)
+		return
+	}
+
+	var req dto.BlockUserRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field": "body",
+			"error": "invalid request body",
+		})
+		return
+	}
+
+	if req.BlockedUserID == "" {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field":   "blocked_user_id",
+			"message": "blocked user ID is required",
+		})
+		return
+	}
+
+	err := h.supportService.BlockUser(r.Context(), userID, req.BlockedUserID)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ResourceHandler handles crisis resource HTTP requests.
+type ResourceHandler struct {
+	resourceService services.ResourceService
+}
+
+// NewResourceHandler creates a new ResourceHandler.
+func NewResourceHandler(resourceService services.ResourceService) *ResourceHandler {
+	return &ResourceHandler{resourceService: resourceService}
+}
+
+// GetResources handles listing available resources.
+// GET /api/v1/resources
+// Requirements: 6.1 - Returns categorized resources.
+func (h *ResourceHandler) GetResources(w http.ResponseWriter, r *http.Request) {
+	pagination := repositories.Pagination{
+		Page:     1,
+		PageSize: 50,
+	}
+
+	resources, err := h.resourceService.GetResources(r.Context(), pagination)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"resources": resources,
+		"size":      len(resources),
+	})
+}
+
+// GetEmergencyResources handles retrieving emergency resources.
+// GET /api/v1/resources/emergency
+// Requirements: 6.2 - Returns emergency hotlines.
+func (h *ResourceHandler) GetEmergencyResources(w http.ResponseWriter, r *http.Request) {
+	resources, err := h.resourceService.GetEmergencyResources(r.Context())
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"resources": resources,
+		"size":      len(resources),
+	})
+}
+
+// GetByLocation handles retrieving resources near a location.
+// POST /api/v1/resources/location
+// Requirements: 6.2 - Returns resources sorted by proximity.
+func (h *ResourceHandler) GetByLocation(w http.ResponseWriter, r *http.Request) {
+	var req dto.LocationQueryRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidLocation, map[string]interface{}{
+			"field": "body",
+			"error": "invalid request body",
+		})
+		return
+	}
+
+	radius := req.Radius
+	if radius == 0 {
+		radius = 50.0 // Default 50km radius
+	}
+
+	location := models.Location{
+		Latitude:  req.Latitude,
+		Longitude: req.Longitude,
+	}
+
+	resources, err := h.resourceService.GetByLocation(r.Context(), location, radius)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"resources": resources,
+		"size":      len(resources),
+	})
+}
+
+// GetByCategory handles retrieving resources in a category.
+// GET /api/v1/resources/category/{category}
+// Requirements: 6.1 - Returns resources by category.
+func (h *ResourceHandler) GetByCategory(w http.ResponseWriter, r *http.Request) {
+	category := r.PathValue("category")
+	if category == "" {
+		apierrors.WriteErrorWithDetails(w, apierrors.ErrValInvalidVisibility, map[string]interface{}{
+			"field":   "category",
+			"message": "category is required",
+		})
+		return
+	}
+
+	resources, err := h.resourceService.GetByCategory(r.Context(), category)
+	if err != nil {
+		apierrors.WriteError(w, apierrors.ErrInternal)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"resources": resources,
+		"category":  category,
+		"size":      len(resources),
+	})
+}
