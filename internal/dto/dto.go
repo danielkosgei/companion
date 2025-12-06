@@ -150,3 +150,16 @@ type ModerationQueueResponse struct {
 	Items []models.Story `json:"items"`
 	Size  int            `json:"size"`
 }
+
+// UserDataExport represents an export of all user data.
+type UserDataExport struct {
+	User           models.User               `json:"user"`
+	Stories        []models.Story            `json:"stories"`
+	Comments       []models.Comment          `json:"comments"`
+	VaultItems     []models.VaultItem        `json:"vault_items"`
+	JournalEntries []models.JournalEntry     `json:"journal_entries"`
+	MoodHistory    []models.MoodRecord       `json:"mood_history"`
+	Reports        []models.Report           `json:"reports"`
+	SupportGroups  []models.SupportGroup     `json:"support_groups"`
+	ChatMessages   []models.ChatMessage      `json:"chat_messages"`
+}
