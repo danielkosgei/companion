@@ -1184,3 +1184,491 @@ func calculateGridCell(location models.Location) string {
 // Ensure PatternRepository interfaces are implemented
 var _ PatternRepository = (*PostgresPatternRepository)(nil)
 var _ PatternRepository = (*InMemoryPatternRepository)(nil)
+
+// GroupRepository defines the interface for support group data access.
+type GroupRepository interface {
+	Create(ctx context.Context, group *models.SupportGroup) error
+	GetByID(ctx context.Context, groupID string) (*models.SupportGroup, error)
+	List(ctx context.Context, pagination Pagination) ([]models.SupportGroup, error)
+	AddMember(ctx context.Context, membership *models.GroupMembership) error
+	RemoveMember(ctx context.Context, groupID, userID string) error
+	GetMembership(ctx context.Context, groupID, userID string) (*models.GroupMembership, error)
+	GetMemberGroups(ctx context.Context, userID string) ([]models.SupportGroup, error)
+	IsMember(ctx context.Context, groupID, userID string) (bool, error)
+}
+
+// ErrGroupNotFound is returned when a group is not found.
+var ErrGroupNotFound = errors.New("group not found")
+
+// ErrNotGroupMember is returned when user is not a group member.
+var ErrNotGroupMember = errors.New("not a group member")
+
+// InMemoryGroupRepository implements GroupRepository for testing.
+type InMemoryGroupRepository struct {
+	groups      map[string]*models.SupportGroup
+	memberships map[string]*models.GroupMembership // key: groupID:userID
+}
+
+// NewInMemoryGroupRepository creates a new InMemoryGroupRepository.
+func NewInMemoryGroupRepository() *InMemoryGroupRepository {
+	return &InMemoryGroupRepository{
+		groups:      make(map[string]*models.SupportGroup),
+		memberships: make(map[string]*models.GroupMembership),
+	}
+}
+
+// Create adds a group to the in-memory store.
+func (r *InMemoryGroupRepository) Create(ctx context.Context, group *models.SupportGroup) error {
+	r.groups[group.ID] = group
+	return nil
+}
+
+// GetByID retrieves a group by ID.
+func (r *InMemoryGroupRepository) GetByID(ctx context.Context, groupID string) (*models.SupportGroup, error) {
+	group, ok := r.groups[groupID]
+	if !ok {
+		return nil, ErrGroupNotFound
+	}
+	return group, nil
+}
+
+// List returns all groups.
+func (r *InMemoryGroupRepository) List(ctx context.Context, pagination Pagination) ([]models.SupportGroup, error) {
+	var groups []models.SupportGroup
+	for _, g := range r.groups {
+		groups = append(groups, *g)
+	}
+	start := (pagination.Page - 1) * pagination.PageSize
+	if start >= len(groups) {
+		return []models.SupportGroup{}, nil
+	}
+	end := start + pagination.PageSize
+	if end > len(groups) {
+		end = len(groups)
+	}
+	return groups[start:end], nil
+}
+
+// AddMember adds a membership.
+func (r *InMemoryGroupRepository) AddMember(ctx context.Context, membership *models.GroupMembership) error {
+	key := membership.GroupID + ":" + membership.UserID
+	r.memberships[key] = membership
+	return nil
+}
+
+// RemoveMember removes a membership.
+func (r *InMemoryGroupRepository) RemoveMember(ctx context.Context, groupID, userID string) error {
+	key := groupID + ":" + userID
+	if _, ok := r.memberships[key]; !ok {
+		return ErrNotGroupMember
+	}
+	delete(r.memberships, key)
+	return nil
+}
+
+// GetMembership retrieves a membership.
+func (r *InMemoryGroupRepository) GetMembership(ctx context.Context, groupID, userID string) (*models.GroupMembership, error) {
+	key := groupID + ":" + userID
+	membership, ok := r.memberships[key]
+	if !ok {
+		return nil, ErrNotGroupMember
+	}
+	return membership, nil
+}
+
+// GetMemberGroups returns all groups a user is a member of.
+func (r *InMemoryGroupRepository) GetMemberGroups(ctx context.Context, userID string) ([]models.SupportGroup, error) {
+	var groups []models.SupportGroup
+	for _, m := range r.memberships {
+		if m.UserID == userID {
+			if group, ok := r.groups[m.GroupID]; ok {
+				groups = append(groups, *group)
+			}
+		}
+	}
+	return groups, nil
+}
+
+// IsMember checks if a user is a member of a group.
+func (r *InMemoryGroupRepository) IsMember(ctx context.Context, groupID, userID string) (bool, error) {
+	key := groupID + ":" + userID
+	_, ok := r.memberships[key]
+	return ok, nil
+}
+
+// Ensure GroupRepository interface is implemented
+var _ GroupRepository = (*InMemoryGroupRepository)(nil)
+
+// ChatRepository defines the interface for chat/message data access.
+type ChatRepository interface {
+	CreateMessage(ctx context.Context, message *models.ChatMessage) error
+	GetMessages(ctx context.Context, groupID string, pagination Pagination) ([]models.ChatMessage, error)
+	CreateBlock(ctx context.Context, block *models.UserBlock) error
+	RemoveBlock(ctx context.Context, blockerID, blockedID string) error
+	IsBlocked(ctx context.Context, blockerID, blockedID string) (bool, error)
+}
+
+// InMemoryChatRepository implements ChatRepository for testing.
+type InMemoryChatRepository struct {
+	messages map[string]*models.ChatMessage
+	blocks   map[string]*models.UserBlock // key: blockerID:blockedID
+}
+
+// NewInMemoryChatRepository creates a new InMemoryChatRepository.
+func NewInMemoryChatRepository() *InMemoryChatRepository {
+	return &InMemoryChatRepository{
+		messages: make(map[string]*models.ChatMessage),
+		blocks:   make(map[string]*models.UserBlock),
+	}
+}
+
+// CreateMessage adds a message to the in-memory store.
+func (r *InMemoryChatRepository) CreateMessage(ctx context.Context, message *models.ChatMessage) error {
+	r.messages[message.ID] = message
+	return nil
+}
+
+// GetMessages retrieves messages for a group.
+func (r *InMemoryChatRepository) GetMessages(ctx context.Context, groupID string, pagination Pagination) ([]models.ChatMessage, error) {
+	var messages []models.ChatMessage
+	for _, m := range r.messages {
+		if m.GroupID == groupID {
+			messages = append(messages, *m)
+		}
+	}
+	start := (pagination.Page - 1) * pagination.PageSize
+	if start >= len(messages) {
+		return []models.ChatMessage{}, nil
+	}
+	end := start + pagination.PageSize
+	if end > len(messages) {
+		end = len(messages)
+	}
+	return messages[start:end], nil
+}
+
+// CreateBlock adds a block.
+func (r *InMemoryChatRepository) CreateBlock(ctx context.Context, block *models.UserBlock) error {
+	key := block.BlockerID + ":" + block.BlockedID
+	r.blocks[key] = block
+	return nil
+}
+
+// RemoveBlock removes a block.
+func (r *InMemoryChatRepository) RemoveBlock(ctx context.Context, blockerID, blockedID string) error {
+	key := blockerID + ":" + blockedID
+	delete(r.blocks, key)
+	return nil
+}
+
+// IsBlocked checks if a user is blocked.
+func (r *InMemoryChatRepository) IsBlocked(ctx context.Context, blockerID, blockedID string) (bool, error) {
+	key := blockerID + ":" + blockedID
+	_, ok := r.blocks[key]
+	return ok, nil
+}
+
+// Ensure ChatRepository interface is implemented
+var _ ChatRepository = (*InMemoryChatRepository)(nil)
+
+// ResourceRepository defines the interface for crisis resource data access.
+type ResourceRepository interface {
+	Create(ctx context.Context, resource *models.Resource) error
+	GetByID(ctx context.Context, id string) (*models.Resource, error)
+	GetByCategory(ctx context.Context, category string) ([]models.Resource, error)
+	GetEmergency(ctx context.Context) ([]models.Resource, error)
+	GetActiveByLocation(ctx context.Context, location models.Location, radius float64) ([]models.Resource, error)
+	UpdateStatus(ctx context.Context, id string, active bool) error
+	List(ctx context.Context, pagination Pagination) ([]models.Resource, error)
+}
+
+// ErrResourceNotFound is returned when a resource is not found.
+var ErrResourceNotFound = errors.New("resource not found")
+
+// InMemoryResourceRepository implements ResourceRepository for testing.
+type InMemoryResourceRepository struct {
+	resources map[string]*models.Resource
+}
+
+// NewInMemoryResourceRepository creates a new InMemoryResourceRepository.
+func NewInMemoryResourceRepository() *InMemoryResourceRepository {
+	return &InMemoryResourceRepository{
+		resources: make(map[string]*models.Resource),
+	}
+}
+
+// Create adds a resource to the in-memory store.
+func (r *InMemoryResourceRepository) Create(ctx context.Context, resource *models.Resource) error {
+	r.resources[resource.ID] = resource
+	return nil
+}
+
+// GetByID retrieves a resource by ID.
+func (r *InMemoryResourceRepository) GetByID(ctx context.Context, id string) (*models.Resource, error) {
+	resource, ok := r.resources[id]
+	if !ok {
+		return nil, ErrResourceNotFound
+	}
+	return resource, nil
+}
+
+// GetByCategory returns all active resources in a category.
+func (r *InMemoryResourceRepository) GetByCategory(ctx context.Context, category string) ([]models.Resource, error) {
+	var resources []models.Resource
+	for _, res := range r.resources {
+		if res.Category == category && res.Active {
+			resources = append(resources, *res)
+		}
+	}
+	return resources, nil
+}
+
+// GetEmergency returns all active emergency resources.
+func (r *InMemoryResourceRepository) GetEmergency(ctx context.Context) ([]models.Resource, error) {
+	var resources []models.Resource
+	for _, res := range r.resources {
+		if res.IsEmergency && res.Active {
+			resources = append(resources, *res)
+		}
+	}
+	return resources, nil
+}
+
+// GetActiveByLocation returns active resources near a location.
+func (r *InMemoryResourceRepository) GetActiveByLocation(ctx context.Context, location models.Location, radius float64) ([]models.Resource, error) {
+	var resources []models.Resource
+	for _, res := range r.resources {
+		if res.Active && res.Location != nil {
+			// Simple distance check (would be more sophisticated in production)
+			distance := calculateDistance(location, *res.Location)
+			if distance <= radius {
+				resources = append(resources, *res)
+			}
+		}
+	}
+	return resources, nil
+}
+
+// UpdateStatus updates the active status of a resource.
+func (r *InMemoryResourceRepository) UpdateStatus(ctx context.Context, id string, active bool) error {
+	resource, ok := r.resources[id]
+	if !ok {
+		return ErrResourceNotFound
+	}
+	resource.Active = active
+	return nil
+}
+
+// List returns all active resources.
+func (r *InMemoryResourceRepository) List(ctx context.Context, pagination Pagination) ([]models.Resource, error) {
+	var resources []models.Resource
+	for _, res := range r.resources {
+		if res.Active {
+			resources = append(resources, *res)
+		}
+	}
+	start := (pagination.Page - 1) * pagination.PageSize
+	if start >= len(resources) {
+		return []models.Resource{}, nil
+	}
+	end := start + pagination.PageSize
+	if end > len(resources) {
+		end = len(resources)
+	}
+	return resources[start:end], nil
+}
+
+// calculateDistance calculates approximate distance between two locations (in km).
+func calculateDistance(loc1, loc2 models.Location) float64 {
+	// Simplified distance calculation (Haversine formula would be better)
+	latDiff := loc1.Latitude - loc2.Latitude
+	lonDiff := loc1.Longitude - loc2.Longitude
+	// Approximate km per degree at equator
+	return (latDiff*latDiff + lonDiff*lonDiff) * 111.0
+}
+
+// Ensure ResourceRepository interface is implemented
+var _ ResourceRepository = (*InMemoryResourceRepository)(nil)
+
+// ReportRepository defines the interface for report data access.
+type ReportRepository interface {
+	Create(ctx context.Context, report *models.Report) error
+	GetByID(ctx context.Context, id string) (*models.Report, error)
+	GetByUserID(ctx context.Context, userID string) ([]models.Report, error)
+}
+
+// AdvocateRepository defines the interface for advocate data access.
+type AdvocateRepository interface {
+	Create(ctx context.Context, advocate *models.Advocate) error
+	GetByID(ctx context.Context, id string) (*models.Advocate, error)
+	List(ctx context.Context, pagination Pagination) ([]models.Advocate, error)
+	GetVerified(ctx context.Context) ([]models.Advocate, error)
+}
+
+// ShareLinkRepository defines the interface for share link data access.
+type ShareLinkRepository interface {
+	Create(ctx context.Context, link *models.ShareLink) error
+	GetByID(ctx context.Context, id string) (*models.ShareLink, error)
+	GetByToken(ctx context.Context, token string) (*models.ShareLink, error)
+	GetByReportID(ctx context.Context, reportID string) ([]models.ShareLink, error)
+	RevokeByReportID(ctx context.Context, reportID string) error
+	Revoke(ctx context.Context, id string) error
+}
+
+// InMemoryReportRepository implements ReportRepository for testing.
+type InMemoryReportRepository struct {
+	reports map[string]*models.Report
+}
+
+// NewInMemoryReportRepository creates a new InMemoryReportRepository.
+func NewInMemoryReportRepository() *InMemoryReportRepository {
+	return &InMemoryReportRepository{
+		reports: make(map[string]*models.Report),
+	}
+}
+
+// Create adds a report.
+func (r *InMemoryReportRepository) Create(ctx context.Context, report *models.Report) error {
+	r.reports[report.ID] = report
+	return nil
+}
+
+// GetByID retrieves a report by ID.
+func (r *InMemoryReportRepository) GetByID(ctx context.Context, id string) (*models.Report, error) {
+	report, ok := r.reports[id]
+	if !ok {
+		return nil, errors.New("report not found")
+	}
+	return report, nil
+}
+
+// GetByUserID retrieves reports by user ID.
+func (r *InMemoryReportRepository) GetByUserID(ctx context.Context, userID string) ([]models.Report, error) {
+	var reports []models.Report
+	for _, rep := range r.reports {
+		if rep.UserID == userID {
+			reports = append(reports, *rep)
+		}
+	}
+	return reports, nil
+}
+
+// InMemoryAdvocateRepository implements AdvocateRepository for testing.
+type InMemoryAdvocateRepository struct {
+	advocates map[string]*models.Advocate
+}
+
+// NewInMemoryAdvocateRepository creates a new InMemoryAdvocateRepository.
+func NewInMemoryAdvocateRepository() *InMemoryAdvocateRepository {
+	return &InMemoryAdvocateRepository{
+		advocates: make(map[string]*models.Advocate),
+	}
+}
+
+// Create adds an advocate.
+func (r *InMemoryAdvocateRepository) Create(ctx context.Context, advocate *models.Advocate) error {
+	r.advocates[advocate.ID] = advocate
+	return nil
+}
+
+// GetByID retrieves an advocate by ID.
+func (r *InMemoryAdvocateRepository) GetByID(ctx context.Context, id string) (*models.Advocate, error) {
+	advocate, ok := r.advocates[id]
+	if !ok {
+		return nil, errors.New("advocate not found")
+	}
+	return advocate, nil
+}
+
+// List returns all advocates.
+func (r *InMemoryAdvocateRepository) List(ctx context.Context, pagination Pagination) ([]models.Advocate, error) {
+	var advocates []models.Advocate
+	for _, adv := range r.advocates {
+		advocates = append(advocates, *adv)
+	}
+	return advocates, nil
+}
+
+// GetVerified returns all verified advocates.
+func (r *InMemoryAdvocateRepository) GetVerified(ctx context.Context) ([]models.Advocate, error) {
+	var advocates []models.Advocate
+	for _, adv := range r.advocates {
+		if adv.Verified {
+			advocates = append(advocates, *adv)
+		}
+	}
+	return advocates, nil
+}
+
+// InMemoryShareLinkRepository implements ShareLinkRepository for testing.
+type InMemoryShareLinkRepository struct {
+	links map[string]*models.ShareLink
+}
+
+// NewInMemoryShareLinkRepository creates a new InMemoryShareLinkRepository.
+func NewInMemoryShareLinkRepository() *InMemoryShareLinkRepository {
+	return &InMemoryShareLinkRepository{
+		links: make(map[string]*models.ShareLink),
+	}
+}
+
+// Create adds a share link.
+func (r *InMemoryShareLinkRepository) Create(ctx context.Context, link *models.ShareLink) error {
+	r.links[link.ID] = link
+	return nil
+}
+
+// GetByID retrieves a share link by ID.
+func (r *InMemoryShareLinkRepository) GetByID(ctx context.Context, id string) (*models.ShareLink, error) {
+	link, ok := r.links[id]
+	if !ok {
+		return nil, errors.New("share link not found")
+	}
+	return link, nil
+}
+
+// GetByToken retrieves a share link by token.
+func (r *InMemoryShareLinkRepository) GetByToken(ctx context.Context, token string) (*models.ShareLink, error) {
+	for _, link := range r.links {
+		if link.Token == token && !link.Revoked {
+			return link, nil
+		}
+	}
+	return nil, errors.New("share link not found")
+}
+
+// GetByReportID retrieves share links for a report.
+func (r *InMemoryShareLinkRepository) GetByReportID(ctx context.Context, reportID string) ([]models.ShareLink, error) {
+	var links []models.ShareLink
+	for _, link := range r.links {
+		if link.ReportID == reportID {
+			links = append(links, *link)
+		}
+	}
+	return links, nil
+}
+
+// RevokeByReportID revokes all share links for a report.
+func (r *InMemoryShareLinkRepository) RevokeByReportID(ctx context.Context, reportID string) error {
+	for _, link := range r.links {
+		if link.ReportID == reportID {
+			link.Revoked = true
+		}
+	}
+	return nil
+}
+
+// Revoke revokes a specific share link.
+func (r *InMemoryShareLinkRepository) Revoke(ctx context.Context, id string) error {
+	link, ok := r.links[id]
+	if !ok {
+		return errors.New("share link not found")
+	}
+	link.Revoked = true
+	return nil
+}
+
+// Ensure repository interfaces are implemented
+var _ ReportRepository = (*InMemoryReportRepository)(nil)
+var _ AdvocateRepository = (*InMemoryAdvocateRepository)(nil)
+var _ ShareLinkRepository = (*InMemoryShareLinkRepository)(nil)

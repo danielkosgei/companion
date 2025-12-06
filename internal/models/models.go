@@ -232,3 +232,20 @@ type PanicResponse struct {
 	CrisisResources    []Resource          `json:"crisis_resources"`
 	GroundingExercises []GroundingExercise `json:"grounding_exercises"`
 }
+
+// ChatMessage represents an encrypted message in a support group chat.
+type ChatMessage struct {
+	ID                string    `json:"id"`
+	GroupID           string    `json:"group_id"`
+	SenderID          string    `json:"sender_id"`
+	SenderDisplayName string    `json:"sender_display_name"`
+	EncryptedContent  []byte    `json:"encrypted_content"`
+	CreatedAt         time.Time `json:"created_at"`
+}
+
+// UserBlock represents a block between two users.
+type UserBlock struct {
+	BlockerID string    `json:"blocker_id"`
+	BlockedID string    `json:"blocked_id"`
+	CreatedAt time.Time `json:"created_at"`
+}
