@@ -119,3 +119,8 @@ type BlockUserRequest struct {
 type JoinGroupRequest struct {
 	GroupID string `json:"group_id"`
 }
+
+// SendMessageRequest represents a request to send a message in a support group.
+type SendMessageRequest struct {
+	EncryptedContent []byte `json:"encrypted_content"`
+}
