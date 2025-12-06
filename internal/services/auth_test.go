@@ -33,7 +33,11 @@ func TestRegistrationRoundTrip(t *testing.T) {
 			// Create in-memory repositories for testing
 			userRepo := repositories.NewInMemoryUserRepository()
 			sessionRepo := repositories.NewInMemorySessionRepository()
-			authService := NewAuthService(userRepo, sessionRepo)
+			authService := NewAuthService(
+				userRepo,
+				sessionRepo,
+				nil, nil, nil, nil, nil, nil,
+			)
 
 			ctx := context.Background()
 
@@ -102,7 +106,11 @@ func TestExpiredTokensAreRejected(t *testing.T) {
 			// Create in-memory repositories for testing
 			userRepo := repositories.NewInMemoryUserRepository()
 			sessionRepo := repositories.NewInMemorySessionRepository()
-			authService := NewAuthService(userRepo, sessionRepo)
+			authService := NewAuthService(
+				userRepo,
+				sessionRepo,
+				nil, nil, nil, nil, nil, nil,
+			)
 
 			ctx := context.Background()
 
@@ -152,7 +160,11 @@ func TestExpiredTokensAreRejected(t *testing.T) {
 func TestProgressiveDelayOnFailedAttempts(t *testing.T) {
 	userRepo := repositories.NewInMemoryUserRepository()
 	sessionRepo := repositories.NewInMemorySessionRepository()
-	authService := NewAuthService(userRepo, sessionRepo)
+	authService := NewAuthService(
+		userRepo,
+		sessionRepo,
+		nil, nil, nil, nil, nil, nil,
+	)
 
 	ctx := context.Background()
 
@@ -192,7 +204,11 @@ func TestProgressiveDelayOnFailedAttempts(t *testing.T) {
 func TestLogoutInvalidatesSession(t *testing.T) {
 	userRepo := repositories.NewInMemoryUserRepository()
 	sessionRepo := repositories.NewInMemorySessionRepository()
-	authService := NewAuthService(userRepo, sessionRepo)
+	authService := NewAuthService(
+		userRepo,
+		sessionRepo,
+		nil, nil, nil, nil, nil, nil,
+	)
 
 	ctx := context.Background()
 
@@ -235,7 +251,11 @@ func TestLogoutInvalidatesSession(t *testing.T) {
 func TestRefreshToken(t *testing.T) {
 	userRepo := repositories.NewInMemoryUserRepository()
 	sessionRepo := repositories.NewInMemorySessionRepository()
-	authService := NewAuthService(userRepo, sessionRepo)
+	authService := NewAuthService(
+		userRepo,
+		sessionRepo,
+		nil, nil, nil, nil, nil, nil,
+	)
 
 	ctx := context.Background()
 
