@@ -97,7 +97,7 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(response)
+	_ = json.NewEncoder(w).Encode(response) // Ignore encoding errors as response is already committed
 }
 
 // Login handles user authentication.
@@ -147,7 +147,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(response)
+	_ = json.NewEncoder(w).Encode(response) // Ignore encoding errors as response is already committed
 }
 
 // Logout handles session invalidation.
@@ -229,7 +229,7 @@ func (h *AuthHandler) RefreshToken(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(response)
+	_ = json.NewEncoder(w).Encode(response) // Ignore encoding errors as response is already committed
 }
 
 // Context keys for user information
@@ -1373,7 +1373,7 @@ func (h *WellnessHandler) ActivatePanicMode(w http.ResponseWriter, r *http.Reque
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(response)
+	_ = json.NewEncoder(w).Encode(response) // Ignore encoding errors as response is already committed
 }
 
 // ModerationHandler handles content moderation HTTP requests.
@@ -1465,9 +1465,7 @@ func (h *ModerationHandler) Reject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req dto.ModerationActionRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		// Reason optional, body might be empty or valid
-	}
+	_ = json.NewDecoder(r.Body).Decode(&req) // Reason optional, body might be empty or valid
 
 	if err := h.moderationService.Reject(r.Context(), itemID, req.Reason); err != nil {
 		if err == repositories.ErrStoryNotFound {

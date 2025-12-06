@@ -31,7 +31,7 @@ func (e *APIError) WithDetails(details map[string]interface{}) *APIError {
 func (e *APIError) WriteJSON(w http.ResponseWriter, statusCode int) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(statusCode)
-	json.NewEncoder(w).Encode(e)
+	_ = json.NewEncoder(w).Encode(e) // Ignore encoding errors as response is already committed
 }
 
 // Error code constants organized by category.

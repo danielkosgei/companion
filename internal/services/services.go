@@ -163,17 +163,17 @@ func (s *DefaultAuthService) Authenticate(ctx context.Context, credentials dto.E
 			lockedUntil = &lockTime
 		}
 
-		s.userRepo.UpdateFailedAttempts(ctx, user.ID, newAttempts, lockedUntil)
+		_ = s.userRepo.UpdateFailedAttempts(ctx, user.ID, newAttempts, lockedUntil) // Best effort update
 		return nil, ErrInvalidCredentials
 	}
 
 	// Reset failed attempts on successful login
 	if user.FailedAttempts > 0 {
-		s.userRepo.UpdateFailedAttempts(ctx, user.ID, 0, nil)
+		_ = s.userRepo.UpdateFailedAttempts(ctx, user.ID, 0, nil) // Best effort update
 	}
 
 	// Update last login
-	s.userRepo.UpdateLastLogin(ctx, user.ID)
+	_ = s.userRepo.UpdateLastLogin(ctx, user.ID) // Best effort update
 
 	// Create session
 	session, err := s.createSession(ctx, user.ID)
@@ -364,7 +364,7 @@ func (s *DefaultAuthService) RefreshToken(ctx context.Context, refreshToken stri
 	refreshExpiry := oldSession.CreatedAt.Add(RefreshTokenDuration)
 	if time.Now().UTC().After(refreshExpiry) {
 		// Delete the expired session
-		s.sessionRepo.Delete(ctx, oldSession.ID)
+		_ = s.sessionRepo.Delete(ctx, oldSession.ID) // Best effort cleanup
 		return nil, ErrTokenExpired
 	}
 
