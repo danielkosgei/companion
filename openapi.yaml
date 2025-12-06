@@ -1,0 +1,2021 @@
+openapi: 3.0.3
+info:
+  title: Companion API
+  description: |
+    A secure, anonymous REST API for a trauma-informed support platform.
+    The API enables users to share experiences, preserve evidence privately,
+    identify safety patterns, access crisis resources, and connect with peer support—
+    all while maintaining strict privacy through end-to-end encryption and anonymous authentication.
+  version: 1.0.0
+  contact:
+    name: Companion API Support
+  license:
+    name: Proprietary
+
+servers:
+  - url: http://localhost:8080
+    description: Local development server
+  - url: https://api.companion.example.com
+    description: Production server
+
+tags:
+  - name: Health
+    description: Health check endpoints
+  - name: Authentication
+    description: User authentication and account management
+  - name: Stories
+    description: Story sharing and management
+  - name: Vault
+    description: Encrypted vault for storing sensitive items
+  - name: Patterns
+    description: Pattern recognition and trend analysis
+  - name: Support
+    description: Peer support groups and messaging
+  - name: Resources
+    description: Crisis resources and emergency contacts
+  - name: Reports
+    description: Report generation and sharing
+  - name: Wellness
+    description: Wellness tools and mood tracking
+  - name: Moderation
+    description: Content moderation
+
+paths:
+  /health:
+    get:
+      tags:
+        - Health
+      summary: Health check
+      description: Returns the health status of the API
+      operationId: healthCheck
+      responses:
+        '200':
+          description: API is healthy
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: OK
+
+  /api/v1/auth/register:
+    post:
+      tags:
+        - Authentication
+      summary: Register a new user
+      description: Creates a new anonymous user account using only anonymous identifier and encrypted credentials
+      operationId: register
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: User registered successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: Authenticate user
+      description: Authenticates a user and returns a session token
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Authentication successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimitExceeded'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/refresh:
+    post:
+      tags:
+        - Authentication
+      summary: Refresh access token
+      description: Creates a new session using a valid refresh token
+      operationId: refreshToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+      responses:
+        '200':
+          description: Token refreshed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/auth/logout:
+    post:
+      tags:
+        - Authentication
+      summary: Logout user
+      description: Invalidates the current session
+      operationId: logout
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Logout successful
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/auth/account:
+    delete:
+      tags:
+        - Authentication
+      summary: Delete account
+      description: Permanently deletes the user account and all associated data
+      operationId: deleteAccount
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Account deleted successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/stories:
+    get:
+      tags:
+        - Stories
+      summary: List public stories
+      description: Returns only approved public stories
+      operationId: listStories
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: List of stories
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  stories:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Story'
+                  page:
+                    type: integer
+                  size:
+                    type: integer
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    post:
+      tags:
+        - Stories
+      summary: Create a story
+      description: Creates a new story (requires authentication)
+      operationId: createStory
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateStoryRequest'
+      responses:
+        '201':
+          description: Story created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Story'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/stories/{id}:
+    get:
+      tags:
+        - Stories
+      summary: Get a story
+      description: Retrieves a story by ID (checks visibility restrictions)
+      operationId: getStory
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Story details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Story'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    put:
+      tags:
+        - Stories
+      summary: Update a story
+      description: Updates an existing story (resets moderation status to pending)
+      operationId: updateStory
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateStoryRequest'
+      responses:
+        '200':
+          description: Story updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Story'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    delete:
+      tags:
+        - Stories
+      summary: Delete a story
+      description: Deletes a story and all associated comments
+      operationId: deleteStory
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Story deleted successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/stories/{id}/comments:
+    post:
+      tags:
+        - Stories
+      summary: Add a comment
+      description: Adds a comment to a story with an anonymous identifier
+      operationId: addComment
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCommentRequest'
+      responses:
+        '201':
+          description: Comment added successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/vault/items:
+    get:
+      tags:
+        - Vault
+      summary: List vault items
+      description: Lists all vault items for the authenticated user
+      operationId: listVaultItems
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: List of vault items
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/VaultItem'
+                  page:
+                    type: integer
+                  size:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    post:
+      tags:
+        - Vault
+      summary: Create vault item
+      description: Creates a new vault item with encrypted content and timestamp
+      operationId: createVaultItem
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateVaultItemRequest'
+      responses:
+        '201':
+          description: Vault item created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VaultItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/vault/items/{id}:
+    get:
+      tags:
+        - Vault
+      summary: Get vault item
+      description: Retrieves a vault item by ID (returns encrypted content for client-side decryption)
+      operationId: getVaultItem
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Vault item details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VaultItem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    delete:
+      tags:
+        - Vault
+      summary: Delete vault item
+      description: Permanently deletes a vault item
+      operationId: deleteVaultItem
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Vault item deleted successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/vault/upload:
+    post:
+      tags:
+        - Vault
+      summary: Upload file
+      description: Uploads an encrypted file to the vault (generates timestamp)
+      operationId: uploadFile
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FileUpload'
+      responses:
+        '201':
+          description: File uploaded successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VaultItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/vault/export:
+    get:
+      tags:
+        - Vault
+      summary: Export vault
+      description: Exports all vault items with timestamps and checksum
+      operationId: exportVault
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Vault export
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VaultExport'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/patterns/location:
+    get:
+      tags:
+        - Patterns
+      summary: Get location patterns
+      description: Retrieves anonymized pattern data for a location
+      operationId: getLocationPatterns
+      parameters:
+        - name: latitude
+          in: query
+          required: true
+          schema:
+            type: number
+            format: float
+        - name: longitude
+          in: query
+          required: true
+          schema:
+            type: number
+            format: float
+        - name: radius
+          in: query
+          schema:
+            type: number
+            format: float
+            default: 10
+      responses:
+        '200':
+          description: Pattern data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PatternData'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/patterns/trends:
+    get:
+      tags:
+        - Patterns
+      summary: Get trends
+      description: Retrieves trend analysis data
+      operationId: getTrends
+      parameters:
+        - name: incident_type
+          in: query
+          schema:
+            type: string
+        - name: start_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: end_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Trend data
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Trend'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/patterns/contribute:
+    post:
+      tags:
+        - Patterns
+      summary: Contribute pattern data
+      description: Contributes anonymized incident data for pattern analysis
+      operationId: contributePatternData
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContributePatternDataRequest'
+      responses:
+        '201':
+          description: Data contributed successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  message:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/support/groups:
+    get:
+      tags:
+        - Support
+      summary: List support groups
+      description: Lists available support groups
+      operationId: listSupportGroups
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of support groups
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  groups:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SupportGroup'
+                  size:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/support/groups/{id}/join:
+    post:
+      tags:
+        - Support
+      summary: Join support group
+      description: Joins a support group (assigns anonymous display name)
+      operationId: joinGroup
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Successfully joined group
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  group_id:
+                    type: string
+                  display_name:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/support/groups/{id}/leave:
+    post:
+      tags:
+        - Support
+      summary: Leave support group
+      description: Leaves a support group
+      operationId: leaveGroup
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Successfully left group
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/support/groups/{id}/messages:
+    get:
+      tags:
+        - Support
+      summary: Get messages
+      description: Retrieves messages from a support group
+      operationId: getMessages
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            default: 50
+      responses:
+        '200':
+          description: List of messages
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  messages:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ChatMessage'
+                  page:
+                    type: integer
+                  size:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    post:
+      tags:
+        - Support
+      summary: Send message
+      description: Sends an encrypted message to a support group
+      operationId: sendMessage
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+      responses:
+        '201':
+          description: Message sent successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatMessage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/support/block:
+    post:
+      tags:
+        - Support
+      summary: Block user
+      description: Blocks a user to prevent communication
+      operationId: blockUser
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BlockUserRequest'
+      responses:
+        '204':
+          description: User blocked successfully
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/resources:
+    get:
+      tags:
+        - Resources
+      summary: Get resources
+      description: Returns categorized crisis resources
+      operationId: getResources
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            default: 50
+      responses:
+        '200':
+          description: List of resources
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  resources:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Resource'
+                  size:
+                    type: integer
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/resources/emergency:
+    get:
+      tags:
+        - Resources
+      summary: Get emergency resources
+      description: Returns emergency hotlines and crisis resources
+      operationId: getEmergencyResources
+      responses:
+        '200':
+          description: List of emergency resources
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  resources:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Resource'
+                  size:
+                    type: integer
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/resources/location:
+    post:
+      tags:
+        - Resources
+      summary: Get resources by location
+      description: Returns resources sorted by proximity to a location
+      operationId: getResourcesByLocation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocationQueryRequest'
+      responses:
+        '200':
+          description: List of resources sorted by proximity
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  resources:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Resource'
+                  size:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/resources/category/{category}:
+    get:
+      tags:
+        - Resources
+      summary: Get resources by category
+      description: Returns resources filtered by category
+      operationId: getResourcesByCategory
+      parameters:
+        - name: category
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of resources
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  resources:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Resource'
+                  size:
+                    type: integer
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/reports/generate:
+    post:
+      tags:
+        - Reports
+      summary: Generate report
+      description: Generates a report with selected items
+      operationId: generateReport
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateReportRequest'
+      responses:
+        '201':
+          description: Report generated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/reports/advocates:
+    get:
+      tags:
+        - Reports
+      summary: Get advocates
+      description: Returns list of verified advocates
+      operationId: getAdvocates
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of advocates
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  advocates:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Advocate'
+                  size:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/reports/{id}/share:
+    post:
+      tags:
+        - Reports
+      summary: Share report
+      description: Creates a time-limited share link for a report
+      operationId: shareReport
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShareReportRequest'
+      responses:
+        '201':
+          description: Share link created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShareLink'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/reports/{id}/revoke:
+    post:
+      tags:
+        - Reports
+      summary: Revoke access
+      description: Revokes all share links for a report
+      operationId: revokeAccess
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Access revoked successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/wellness/exercises:
+    get:
+      tags:
+        - Wellness
+      summary: Get grounding exercises
+      description: Returns list of grounding exercises
+      operationId: getGroundingExercises
+      responses:
+        '200':
+          description: List of grounding exercises
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  exercises:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/GroundingExercise'
+                  size:
+                    type: integer
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/wellness/journal:
+    get:
+      tags:
+        - Wellness
+      summary: Get journal entries
+      description: Lists user's journal entries
+      operationId: getJournalEntries
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of journal entries
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  entries:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/JournalEntry'
+                  size:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    post:
+      tags:
+        - Wellness
+      summary: Create journal entry
+      description: Creates an encrypted journal entry
+      operationId: createJournalEntry
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateJournalEntryRequest'
+      responses:
+        '201':
+          description: Journal entry created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JournalEntry'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/wellness/mood:
+    get:
+      tags:
+        - Wellness
+      summary: Get mood history
+      description: Retrieves mood history respecting date range
+      operationId: getMoodHistory
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: start_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: end_date
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Mood history
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  records:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MoodRecord'
+                  size:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    post:
+      tags:
+        - Wellness
+      summary: Record mood
+      description: Records a mood entry with timestamp
+      operationId: recordMood
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordMoodRequest'
+      responses:
+        '201':
+          description: Mood recorded successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MoodRecord'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/wellness/panic:
+    post:
+      tags:
+        - Wellness
+      summary: Activate panic mode
+      description: Activates panic mode and returns both grounding exercises and emergency resources
+      operationId: activatePanicMode
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Panic mode response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PanicResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/moderation/scan:
+    post:
+      tags:
+        - Moderation
+      summary: Scan content
+      description: Scans content for names, threats, and identifying details
+      operationId: scanContent
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScanContentRequest'
+      responses:
+        '200':
+          description: Scan results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  flagged:
+                    type: boolean
+                  issues:
+                    type: array
+                    items:
+                      type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/moderation/queue:
+    get:
+      tags:
+        - Moderation
+      summary: Get moderation queue
+      description: Returns items pending moderation
+      operationId: getModerationQueue
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Moderation queue
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Story'
+                  size:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/moderation/{type}/{id}/approve:
+    post:
+      tags:
+        - Moderation
+      summary: Approve content
+      description: Approves content and makes it visible
+      operationId: approveContent
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: type
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [story, comment, message]
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Content approved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/moderation/{type}/{id}/reject:
+    post:
+      tags:
+        - Moderation
+      summary: Reject content
+      description: Rejects content and updates status
+      operationId: rejectContent
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: type
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [story, comment, message]
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModerationActionRequest'
+      responses:
+        '200':
+          description: Content rejected successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Bearer token authentication. Include the token in the Authorization header:
+        Authorization: Bearer <token>
+
+  schemas:
+    RegisterRequest:
+      type: object
+      required:
+        - anonymous_id
+        - credential_hash
+      properties:
+        anonymous_id:
+          type: string
+          description: Anonymous identifier for the user
+          example: "user-abc123"
+        credential_hash:
+          type: string
+          description: Hex-encoded encrypted credential hash
+          example: "48617368206f6620746573742070617373776f7264"
+
+    LoginRequest:
+      type: object
+      required:
+        - anonymous_id
+        - credential_hash
+      properties:
+        anonymous_id:
+          type: string
+          description: Anonymous identifier for the user
+        credential_hash:
+          type: string
+          description: Hex-encoded encrypted credential hash
+
+    RefreshTokenRequest:
+      type: object
+      required:
+        - refresh_token
+      properties:
+        refresh_token:
+          type: string
+          description: Refresh token from previous authentication
+
+    AuthResponse:
+      type: object
+      properties:
+        user_id:
+          type: string
+          description: Internal user ID
+        token:
+          type: string
+          description: Access token (valid for 15 minutes)
+        refresh_token:
+          type: string
+          description: Refresh token (valid for 7 days)
+        expires_at:
+          type: string
+          format: date-time
+          description: Token expiration time
+
+    CreateStoryRequest:
+      type: object
+      required:
+        - content
+        - visibility
+      properties:
+        content:
+          type: string
+          description: Story content
+        visibility:
+          type: string
+          enum: [public, anonymous, group]
+          description: Visibility level
+        group_ids:
+          type: array
+          items:
+            type: string
+          description: Group IDs for group visibility (optional)
+
+    UpdateStoryRequest:
+      type: object
+      properties:
+        content:
+          type: string
+        visibility:
+          type: string
+          enum: [public, anonymous, group]
+        group_ids:
+          type: array
+          items:
+            type: string
+
+    CreateCommentRequest:
+      type: object
+      required:
+        - content
+      properties:
+        content:
+          type: string
+          description: Comment content
+
+    Story:
+      type: object
+      properties:
+        id:
+          type: string
+        author_id:
+          type: string
+        anonymous_author:
+          type: string
+          description: Anonymous identifier for the author
+        content:
+          type: string
+        visibility:
+          type: string
+          enum: [public, anonymous, group]
+        status:
+          type: string
+          enum: [pending, approved, rejected]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    Comment:
+      type: object
+      properties:
+        id:
+          type: string
+        story_id:
+          type: string
+        author_id:
+          type: string
+        anonymous_id:
+          type: string
+          description: Anonymous identifier for the comment
+        content:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    CreateVaultItemRequest:
+      type: object
+      required:
+        - type
+        - encrypted_content
+      properties:
+        type:
+          type: string
+          enum: [text, file, image, note]
+        encrypted_content:
+          type: string
+          format: byte
+          description: Base64-encoded encrypted content
+        encrypted_metadata:
+          type: string
+          format: byte
+          description: Base64-encoded encrypted metadata (optional)
+
+    FileUpload:
+      type: object
+      required:
+        - encrypted_data
+      properties:
+        encrypted_data:
+          type: string
+          format: byte
+          description: Base64-encoded encrypted file data
+        encrypted_metadata:
+          type: string
+          format: byte
+          description: Base64-encoded encrypted metadata
+
+    VaultItem:
+      type: object
+      properties:
+        id:
+          type: string
+        user_id:
+          type: string
+        type:
+          type: string
+          enum: [text, file, image, note]
+        encrypted_content:
+          type: string
+          format: byte
+        encrypted_metadata:
+          type: string
+          format: byte
+        timestamp:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+
+    VaultExport:
+      type: object
+      properties:
+        user_id:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/VaultItem'
+        exported_at:
+          type: string
+          format: date-time
+        checksum:
+          type: string
+
+    LocationQueryRequest:
+      type: object
+      required:
+        - latitude
+        - longitude
+      properties:
+        latitude:
+          type: number
+          format: float
+          example: 37.7749
+        longitude:
+          type: number
+          format: float
+          example: -122.4194
+        radius:
+          type: number
+          format: float
+          default: 10
+          description: Radius in kilometers
+
+    ContributePatternDataRequest:
+      type: object
+      required:
+        - incident_type
+        - location
+      properties:
+        incident_type:
+          type: string
+          example: "harassment"
+        location:
+          $ref: '#/components/schemas/Location'
+
+    Location:
+      type: object
+      required:
+        - latitude
+        - longitude
+      properties:
+        latitude:
+          type: number
+          format: float
+        longitude:
+          type: number
+          format: float
+
+    PatternData:
+      type: object
+      properties:
+        location:
+          $ref: '#/components/schemas/Location'
+        radius:
+          type: number
+          format: float
+        total_incidents:
+          type: integer
+        by_type:
+          type: object
+          additionalProperties:
+            type: integer
+        trends:
+          type: array
+          items:
+            $ref: '#/components/schemas/Trend'
+        min_threshold:
+          type: integer
+        is_suppressed:
+          type: boolean
+
+    Trend:
+      type: object
+      properties:
+        type:
+          type: string
+        description:
+          type: string
+        change:
+          type: number
+          format: float
+        period:
+          type: string
+
+    SupportGroup:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        member_count:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+
+    SendMessageRequest:
+      type: object
+      required:
+        - encrypted_content
+      properties:
+        encrypted_content:
+          type: string
+          format: byte
+          description: Base64-encoded encrypted message content
+
+    ChatMessage:
+      type: object
+      properties:
+        id:
+          type: string
+        group_id:
+          type: string
+        sender_id:
+          type: string
+        anonymous_sender:
+          type: string
+          description: Anonymous identifier for the sender
+        encrypted_content:
+          type: string
+          format: byte
+        created_at:
+          type: string
+          format: date-time
+
+    BlockUserRequest:
+      type: object
+      required:
+        - blocked_user_id
+      properties:
+        blocked_user_id:
+          type: string
+
+    Resource:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        category:
+          type: string
+        description:
+          type: string
+        contact_info:
+          type: string
+        location:
+          $ref: '#/components/schemas/Location'
+        is_emergency:
+          type: boolean
+        next_steps:
+          type: string
+        active:
+          type: boolean
+
+    GenerateReportRequest:
+      type: object
+      required:
+        - item_ids
+      properties:
+        item_ids:
+          type: array
+          items:
+            type: string
+          description: Array of item IDs to include in the report
+
+    ShareReportRequest:
+      type: object
+      required:
+        - advocate_id
+      properties:
+        advocate_id:
+          type: string
+        expires_in_hours:
+          type: integer
+          default: 24
+          description: Hours until the share link expires
+
+    Report:
+      type: object
+      properties:
+        id:
+          type: string
+        user_id:
+          type: string
+        generated_at:
+          type: string
+          format: date-time
+        checksum:
+          type: string
+        items:
+          type: array
+          items:
+            type: object
+
+    Advocate:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        organization:
+          type: string
+        verified:
+          type: boolean
+        contact_info:
+          type: string
+
+    ShareLink:
+      type: object
+      properties:
+        id:
+          type: string
+        report_id:
+          type: string
+        advocate_id:
+          type: string
+        link:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+
+    CreateJournalEntryRequest:
+      type: object
+      required:
+        - encrypted_content
+      properties:
+        encrypted_content:
+          type: string
+          format: byte
+          description: Base64-encoded encrypted journal content
+
+    JournalEntry:
+      type: object
+      properties:
+        id:
+          type: string
+        user_id:
+          type: string
+        encrypted_content:
+          type: string
+          format: byte
+        created_at:
+          type: string
+          format: date-time
+
+    RecordMoodRequest:
+      type: object
+      required:
+        - mood
+      properties:
+        mood:
+          type: integer
+          minimum: 1
+          maximum: 10
+          description: Mood rating from 1-10
+        notes:
+          type: string
+          description: Optional notes
+
+    MoodRecord:
+      type: object
+      properties:
+        id:
+          type: string
+        user_id:
+          type: string
+        mood:
+          type: integer
+        notes:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    GroundingExercise:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        steps:
+          type: array
+          items:
+            type: string
+        duration_minutes:
+          type: integer
+
+    PanicResponse:
+      type: object
+      properties:
+        exercises:
+          type: array
+          items:
+            $ref: '#/components/schemas/GroundingExercise'
+        resources:
+          type: array
+          items:
+            $ref: '#/components/schemas/Resource'
+
+    ScanContentRequest:
+      type: object
+      required:
+        - content
+      properties:
+        content:
+          type: string
+          description: Content to scan
+
+    ModerationActionRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          description: Optional reason for the action
+
+    APIError:
+      type: object
+      properties:
+        code:
+          type: string
+          description: Error code
+        message:
+          type: string
+          description: Trauma-informed error message
+        details:
+          type: object
+          additionalProperties: true
+          description: Additional error details
+
+  responses:
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/APIError'
+          example:
+            code: "VAL_INVALID_VISIBILITY"
+            message: "Please choose who can see this: public, anonymous, or your support groups."
+
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/APIError'
+          example:
+            code: "AUTH_TOKEN_EXPIRED"
+            message: "Your session has ended for your security. Please sign in again to continue."
+
+    Forbidden:
+      description: Forbidden
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/APIError'
+          example:
+            code: "AUTHZ_NOT_OWNER"
+            message: "This content belongs to someone else. You can only access your own items."
+
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/APIError'
+          example:
+            code: "NOT_FOUND_STORY"
+            message: "That story isn't available. It may have been removed by its author."
+
+    RateLimitExceeded:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/APIError'
+          example:
+            code: "RATE_LIMIT_EXCEEDED"
+            message: "Please take a moment before trying again. We're here when you're ready."
+
+    InternalError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/APIError'
+          example:
+            code: "INTERNAL_ERROR"
+            message: "Something went wrong on our end. Please try again in a moment."
+
